@@ -485,11 +485,15 @@ mod tests {
     #[test]
     fn allowlists_remove_credentials_and_portable_source_state() {
         let prefs = safe_preferences(
-            &json!({"theme":"bamboo", "library_source":"freshrss", "last_refresh_at":"yesterday", "surprise_secret":"x"}),
+            &json!({"theme":"bamboo", "library_source":"freshrss", "last_refresh_at":"yesterday", "surprise_secret":"x", "keyboard_shortcuts":{"next_article":"alt-j", "open_settings":""}}),
         );
         assert_eq!(prefs["library_source"], "local");
         assert!(prefs["last_refresh_at"].is_null());
         assert!(prefs.get("surprise_secret").is_none());
+        assert_eq!(
+            prefs["keyboard_shortcuts"],
+            json!({"next_article":"alt-j", "open_settings":""})
+        );
 
         let translator = safe_translator_config(
             &json!({"provider":"openai_compatible", "openai_url":"https://user:pass@api.example/v1?key=secret#x", "openai_key":"secret", "azure_key":"secret"}),

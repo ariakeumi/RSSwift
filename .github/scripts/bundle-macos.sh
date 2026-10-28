@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 VERSION="$(bash "$ROOT/.github/scripts/version.sh")"
 NAME="panda-reader-${VERSION}-macos-${ARCH}"
-APP="dist/Panda Reader.app"
+APP="dist/Reader.app"
 
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Third-Party-Asset-Licenses/fonts"
@@ -29,19 +29,7 @@ cp THIRD_PARTY_LICENSES.txt "$APP/Contents/Resources/THIRD_PARTY_LICENSES.txt"
 cp apps/panda-reader/assets/TTY7-LICENSE "$APP/Contents/Resources/Third-Party-Asset-Licenses/TTY7-LICENSE"
 cp apps/panda-reader/assets/fonts/*LICENSE* "$APP/Contents/Resources/Third-Party-Asset-Licenses/fonts/"
 
-# Build .icns from the PNG for Finder / Dock.
-ICONSET="$(mktemp -d)/PandaReader.iconset"
-mkdir -p "$ICONSET"
-SRC="apps/panda-reader/assets/app-icon.png"
-for size in 16 32 64 128 256 512; do
-  sips -z "$size" "$size" "$SRC" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-  dub=$((size * 2))
-  if (( dub <= 1024 )); then
-    sips -z "$dub" "$dub" "$SRC" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
-  fi
-done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/PandaReader.icns"
-rm -rf "$(dirname "$ICONSET")"
+cp apps/panda-reader/assets/app-icon.icns "$APP/Contents/Resources/PandaReader.icns"
 
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -49,9 +37,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Panda Reader</string>
-    <key>CFBundleDisplayName</key><string>Panda Reader</string>
-    <key>CFBundleIdentifier</key><string>com.PandaReader.PandaReader</string>
+    <key>CFBundleName</key><string>Reader</string>
+    <key>CFBundleDisplayName</key><string>Reader</string>
+    <key>CFBundleIdentifier</key><string>li.baka.reader</string>
     <key>CFBundleVersion</key><string>${VERSION}</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
     <key>CFBundleExecutable</key><string>panda-reader</string>
@@ -98,14 +86,14 @@ ditto -c -k --keepParent "$APP" "dist/${NAME}.zip"
 test -s "dist/${NAME}.zip"
 ZIP_CHECK="$(mktemp -d)"
 ditto -x -k "dist/${NAME}.zip" "$ZIP_CHECK"
-test -x "$ZIP_CHECK/Panda Reader.app/Contents/MacOS/panda-reader"
-test -x "$ZIP_CHECK/Panda Reader.app/Contents/MacOS/panda-reader-updater"
+test -x "$ZIP_CHECK/Reader.app/Contents/MacOS/panda-reader"
+test -x "$ZIP_CHECK/Reader.app/Contents/MacOS/panda-reader-updater"
 rm -rf "$ZIP_CHECK"
 
 DMG_STAGE="$(mktemp -d)"
 cp -R "$APP" "$DMG_STAGE/"
 ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create -volname "Panda Reader" -srcfolder "$DMG_STAGE" -ov -format UDZO "dist/${NAME}.dmg"
+hdiutil create -volname "Reader" -srcfolder "$DMG_STAGE" -ov -format UDZO "dist/${NAME}.dmg"
 rm -rf "$DMG_STAGE"
 test -s "dist/${NAME}.dmg"
 hdiutil verify "dist/${NAME}.dmg"

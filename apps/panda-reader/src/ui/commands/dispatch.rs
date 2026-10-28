@@ -14,6 +14,8 @@ impl ReaderWindow {
         let article = self.read_article_reader(cx, |reader| reader.article.clone());
         match kind {
             CommandKind::TogglePalette => self.toggle_palette(window, cx),
+            CommandKind::NextSubscription => self.cycle_subscription(false, window, cx),
+            CommandKind::PreviousSubscription => self.cycle_subscription(true, window, cx),
             CommandKind::NextArticle => self.move_article(1, false, cx),
             CommandKind::PreviousArticle => self.move_article(-1, false, cx),
             CommandKind::NextUnread => self.move_article(1, true, cx),
@@ -27,6 +29,11 @@ impl ReaderWindow {
                     let id = article.summary.id;
                     let value = !article.summary.is_read;
                     self.mark(id, MarkField::Read, value, cx);
+                }
+            }
+            CommandKind::MarkUnread => {
+                if let Some(article) = article.as_ref().filter(|article| article.summary.is_read) {
+                    self.mark(article.summary.id, MarkField::Read, false, cx);
                 }
             }
             CommandKind::ToggleStar => {
@@ -129,13 +136,14 @@ impl ReaderWindow {
             }
             CommandKind::FocusSearch => {
                 self.settings.open = false;
+                self.update_article_list(cx, |list, _| list.search_open = true);
                 let search_input = self.list.read(cx).search_input.clone();
                 let _ = search_input.read(cx).focus_handle(cx).focus(window, cx);
                 cx.notify();
             }
             CommandKind::ShowKeyboardShortcuts => {
                 self.settings.open = true;
-                self.settings.select_page(SettingsPage::Reading);
+                self.settings.select_page(SettingsPage::Keyboard);
                 self.settings.theme_picker_open = false;
                 cx.notify();
             }
@@ -196,16 +204,30 @@ impl ReaderWindow {
         }
         if matches!(
             kind,
-            CommandKind::NextArticle
+            CommandKind::NextSubscription
+                | CommandKind::PreviousSubscription
+                | CommandKind::NextArticle
                 | CommandKind::PreviousArticle
                 | CommandKind::NextUnread
                 | CommandKind::PreviousUnread
                 | CommandKind::ToggleRead
+                | CommandKind::MarkUnread
                 | CommandKind::ToggleStar
                 | CommandKind::ToggleLater
                 | CommandKind::OpenOriginal
                 | CommandKind::ForceRefreshArticle
                 | CommandKind::MarkAllRead
+                | CommandKind::GoAll
+                | CommandKind::GoUnread
+                | CommandKind::GoStarred
+                | CommandKind::GoLater
+                | CommandKind::ExtractFullText
+                | CommandKind::Translate
+                | CommandKind::ToggleHideImages
+                | CommandKind::ToggleTranslationLayout
+                | CommandKind::CopyLink
+                | CommandKind::CopyTitle
+                | CommandKind::LoadMoreArticles
         ) && !self.reader_shortcuts_allowed(window, cx)
         {
             return;

@@ -14,6 +14,8 @@ pub(in crate::ui) enum ArticleViewEvent {
         field: MarkField,
         value: bool,
     },
+    CloseArticle,
+    NextArticle,
     ToggleHideImages,
     ExtractFullText(i64),
     ToggleTranslation(i64),
@@ -37,6 +39,8 @@ pub(in crate::ui) struct ArticleView {
     pub(in crate::ui) image_urls: Vec<String>,
     pub(in crate::ui) image_viewer_url: Option<String>,
     pub(in crate::ui) scroll: ScrollHandle,
+    pub(in crate::ui) elastic_scroll: crate::ui::elastic_scroll::ElasticScroll,
+    pub(super) next_article_gesture: crate::ui::elastic_scroll::NextArticleGesture,
     pub(in crate::ui) restore_progress: Option<f32>,
     pub(in crate::ui) progress_epoch: u64,
     pub(in crate::ui) showing_translation: bool,
@@ -69,6 +73,8 @@ impl ArticleView {
             image_urls: Vec::new(),
             image_viewer_url: None,
             scroll: ScrollHandle::new(),
+            elastic_scroll: Default::default(),
+            next_article_gesture: Default::default(),
             restore_progress: None,
             progress_epoch: 0,
             showing_translation: false,
@@ -95,6 +101,7 @@ impl ArticleView {
     ) -> bool {
         let current = &self.preferences;
         current.language == preferences.language
+            && current.sidebar_collapsed == preferences.sidebar_collapsed
             && current.translation_language == preferences.translation_language
             && current.translation_layout == preferences.translation_layout
             && current.hide_images == preferences.hide_images

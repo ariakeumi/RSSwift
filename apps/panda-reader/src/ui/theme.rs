@@ -93,7 +93,11 @@ const fn custom_preset(
 
 pub const PRESETS: &[Preset] = &[
     custom_preset(
-        DEFAULT_THEME_ID,
+        "reeder", "Reeder", 0xe9eaed, 0x494948, 0x777775, 0xf8f7f5, 0xf0efed, 0xecebe8, 0xdcdde1,
+        0xd9d8d5, 0xefeeeb, 0x92928f,
+    ),
+    custom_preset(
+        "bamboo",
         "Panda Bamboo",
         0xf1f3f6,
         0x202a36,
@@ -108,7 +112,7 @@ pub const PRESETS: &[Preset] = &[
     ),
     custom_preset(
         PANDA_READER_THEME_ID,
-        "Panda Reader",
+        "Reader",
         0xf5f4ee,
         0x20281f,
         0x315d47,
@@ -172,7 +176,13 @@ pub fn preset(id: &str) -> Preset {
         .iter()
         .copied()
         .find(|item| item.id == id)
-        .unwrap_or(PRESETS[0])
+        .unwrap_or_else(|| {
+            PRESETS
+                .iter()
+                .copied()
+                .find(|item| item.id == DEFAULT_THEME_ID)
+                .unwrap_or(PRESETS[0])
+        })
 }
 
 const fn mix(a: u32, b: u32, amount: u32) -> u32 {
@@ -202,10 +212,17 @@ pub fn apply_theme(id: &str, cx: &mut App) {
     .clone();
     config.name = selected.name.into();
     config.mode = mode;
-    config.font_family = Some("Source Sans 3".into());
+    config.font_family = Some(
+        if cfg!(target_os = "macos") {
+            ".SystemUIFont"
+        } else {
+            "Source Sans 3"
+        }
+        .into(),
+    );
     // Every theme uses the default theme's button radius, including large surfaces.
-    config.radius = Some(3);
-    config.radius_lg = Some(3);
+    config.radius = Some(if cfg!(target_os = "macos") { 6 } else { 3 });
+    config.radius_lg = Some(if cfg!(target_os = "macos") { 8 } else { 3 });
     config.shadow = Some(selected.shadow);
 
     let base = selected.background;
@@ -231,7 +248,13 @@ pub fn apply_theme(id: &str, cx: &mut App) {
     colors.sidebar_primary = Some(hex(accent));
     colors.sidebar_primary_foreground = Some(hex(if selected.dark { base } else { 0xffffff }));
     colors.list = Some(hex(content));
-    colors.list_active = Some(hex(selected_bg));
+    // The current article needs Reeder's stronger neutral card fill, while
+    // general accent surfaces keep their softer theme color.
+    colors.list_active = Some(hex(if selected.id == "reeder" {
+        0xdedddb
+    } else {
+        selected_bg
+    }));
     colors.list_hover = Some(hex(hover));
     colors.border = Some(hex(border));
     colors.muted = Some(hex(raised));

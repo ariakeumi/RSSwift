@@ -29,6 +29,8 @@ impl CommandGroup {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandKind {
     TogglePalette,
+    NextSubscription,
+    PreviousSubscription,
     NextArticle,
     PreviousArticle,
     NextUnread,
@@ -38,6 +40,7 @@ pub enum CommandKind {
     GoStarred,
     GoLater,
     ToggleRead,
+    MarkUnread,
     ToggleStar,
     ToggleLater,
     ExtractFullText,
@@ -67,268 +70,219 @@ pub struct CommandItem {
     pub group: CommandGroup,
     pub title: &'static str,
     pub aliases: &'static [&'static str],
-    pub chord: Option<&'static str>,
 }
 
 impl CommandItem {
     pub fn localized_title(self, language: Language) -> &'static str {
         i18n::text(language, self.title)
     }
-
-    pub fn display_chord(self, vim_navigation: bool) -> Option<String> {
-        if !vim_navigation
-            && matches!(
-                self.kind,
-                CommandKind::NextUnread
-                    | CommandKind::PreviousUnread
-                    | CommandKind::ToggleRead
-                    | CommandKind::ToggleStar
-                    | CommandKind::ToggleLater
-                    | CommandKind::OpenOriginal
-                    | CommandKind::MarkAllRead
-            )
-        {
-            return None;
-        }
-        let modifier = if cfg!(target_os = "macos") {
-            "⌘"
-        } else {
-            "Ctrl"
-        };
-        self.chord.map(|chord| {
-            let chord = chord.replace("Mod", modifier);
-            if vim_navigation {
-                chord
-            } else {
-                match self.kind {
-                    CommandKind::NextArticle => chord.replace(" / j", ""),
-                    CommandKind::PreviousArticle => chord.replace(" / k", ""),
-                    CommandKind::Refresh => chord.replace(" / r", ""),
-                    _ => chord,
-                }
-            }
-        })
-    }
 }
 
 pub fn catalog() -> &'static [CommandItem] {
     &[
         CommandItem {
+            kind: CommandKind::NextSubscription,
+            group: CommandGroup::Navigate,
+            title: "Next subscription",
+            aliases: &["next feed", "next subscription"],
+        },
+        CommandItem {
+            kind: CommandKind::PreviousSubscription,
+            group: CommandGroup::Navigate,
+            title: "Previous subscription",
+            aliases: &["previous feed", "previous subscription"],
+        },
+        CommandItem {
             kind: CommandKind::NextArticle,
             group: CommandGroup::Navigate,
             title: "Next article",
             aliases: &["next", "j"],
-            chord: Some("Mod+] / j"),
         },
         CommandItem {
             kind: CommandKind::PreviousArticle,
             group: CommandGroup::Navigate,
             title: "Previous article",
             aliases: &["prev", "previous", "k"],
-            chord: Some("Mod+[ / k"),
         },
         CommandItem {
             kind: CommandKind::NextUnread,
             group: CommandGroup::Navigate,
             title: "Next unread",
             aliases: &["unread next", "J"],
-            chord: Some("J"),
         },
         CommandItem {
             kind: CommandKind::PreviousUnread,
             group: CommandGroup::Navigate,
             title: "Previous unread",
             aliases: &["unread prev", "K"],
-            chord: Some("K"),
         },
         CommandItem {
             kind: CommandKind::GoAll,
             group: CommandGroup::Navigate,
             title: "Go to All Articles",
             aliases: &["all", "scope all"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::GoUnread,
             group: CommandGroup::Navigate,
             title: "Go to Unread",
             aliases: &["unread", "scope unread"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::GoStarred,
             group: CommandGroup::Navigate,
             title: "Go to Starred",
             aliases: &["starred", "stars", "favorites"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::GoLater,
             group: CommandGroup::Navigate,
             title: "Go to Read Later",
             aliases: &["later", "read later", "bookmark"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::ToggleRead,
             group: CommandGroup::Article,
             title: "Toggle read",
             aliases: &["mark read", "unread", "u"],
-            chord: Some("u"),
+        },
+        CommandItem {
+            kind: CommandKind::MarkUnread,
+            group: CommandGroup::Article,
+            title: "Mark as unread",
+            aliases: &["mark unread", "unread"],
         },
         CommandItem {
             kind: CommandKind::ToggleStar,
             group: CommandGroup::Article,
             title: "Toggle star",
             aliases: &["star", "favorite", "s"],
-            chord: Some("s"),
         },
         CommandItem {
             kind: CommandKind::ToggleLater,
             group: CommandGroup::Article,
             title: "Toggle Read Later",
             aliases: &["later", "l"],
-            chord: Some("l"),
         },
         CommandItem {
             kind: CommandKind::ExtractFullText,
             group: CommandGroup::Article,
             title: "Extract full text",
             aliases: &["extract", "fulltext", "readability"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::ForceRefreshArticle,
             group: CommandGroup::Article,
             title: "Re-fetch current article",
             aliases: &["force refresh", "refresh article", "re-fetch"],
-            chord: Some("Shift+Mod+R"),
         },
         CommandItem {
             kind: CommandKind::Translate,
             group: CommandGroup::Article,
             title: "Translate",
             aliases: &["translation", "azure"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::ToggleHideImages,
             group: CommandGroup::Article,
             title: "Toggle hide images",
             aliases: &["images", "hide pictures"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::ToggleTranslationLayout,
             group: CommandGroup::Article,
             title: "Toggle immersive translation",
             aliases: &["bilingual", "immersive", "side by side", "display mode"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::OpenOriginal,
             group: CommandGroup::Article,
             title: "Open original",
             aliases: &["browser", "open url", "o"],
-            chord: Some("o"),
         },
         CommandItem {
             kind: CommandKind::CopyLink,
             group: CommandGroup::Article,
             title: "Copy link",
             aliases: &["copy url"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::CopyTitle,
             group: CommandGroup::Article,
             title: "Copy title",
             aliases: &["copy name"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::Refresh,
             group: CommandGroup::Feeds,
             title: "Refresh feeds",
             aliases: &["sync", "reload", "r"],
-            chord: Some("Mod+R / r"),
         },
         CommandItem {
             kind: CommandKind::AddFeed,
             group: CommandGroup::Feeds,
             title: "Add feed",
             aliases: &["subscribe", "new feed"],
-            chord: Some("Mod+N"),
         },
         CommandItem {
             kind: CommandKind::MarkAllRead,
             group: CommandGroup::Feeds,
             title: "Mark all as read",
             aliases: &["mark all", "read all"],
-            chord: Some("Shift+X"),
         },
         CommandItem {
             kind: CommandKind::LoadMoreArticles,
             group: CommandGroup::Feeds,
             title: "Load more articles",
             aliases: &["pagination", "more", "next page"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::ToggleSidebar,
             group: CommandGroup::View,
             title: "Toggle sidebar",
             aliases: &["sidebar", "collapse"],
-            chord: Some("Mod+B"),
         },
         CommandItem {
             kind: CommandKind::OpenSettings,
             group: CommandGroup::View,
             title: "Open Settings",
             aliases: &["preferences", "general"],
-            chord: Some("Mod+,"),
         },
         CommandItem {
             kind: CommandKind::OpenAppearance,
             group: CommandGroup::View,
             title: "Open Appearance",
             aliases: &["theme", "appearance"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::OpenReading,
             group: CommandGroup::View,
             title: "Open Reading settings",
             aliases: &["reading", "vim"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::OpenAbout,
             group: CommandGroup::View,
             title: "Open About",
             aliases: &["about", "version"],
-            chord: None,
         },
         CommandItem {
             kind: CommandKind::FocusSearch,
             group: CommandGroup::View,
             title: "Focus search",
             aliases: &["find", "filter articles"],
-            chord: Some("Mod+F"),
         },
         CommandItem {
             kind: CommandKind::TogglePalette,
             group: CommandGroup::Application,
             title: "Command Palette",
             aliases: &["palette", "commands", "search everywhere"],
-            chord: Some("Mod+K"),
         },
         CommandItem {
             kind: CommandKind::ShowKeyboardShortcuts,
             group: CommandGroup::Application,
             title: "Keyboard shortcuts",
             aliases: &["hotkeys", "keymap", "vim", "help"],
-            chord: Some("Mod+/"),
         },
     ]
 }

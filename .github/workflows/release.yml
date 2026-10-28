@@ -39,6 +39,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ilammy/setup-nasm@v1
+        if: matrix.arch == 'x86_64'
+
       - name: Install Linux system dependencies
         if: matrix.os == 'linux'
         run: |

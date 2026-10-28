@@ -60,7 +60,12 @@ impl ArticleView {
             )
     }
 
-    fn render_reader(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_reader(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let layout = crate::app::window_chrome::mac_column_layout(
+            window.viewport_size().width.as_f32(),
+            self.preferences.sidebar_collapsed,
+        );
+        let compact = cfg!(target_os = "macos") && layout.reader_width < 520.;
         let reader_entity = cx.entity().downgrade();
         let menu_emit = super::super::context_menus::pane_menu_emitter(reader_entity.clone());
         let language = self.preferences.language;
@@ -100,18 +105,90 @@ impl ArticleView {
                 .gap_1()
                 .px_5()
                 .py_2()
-                .border_b_1()
+                .when(cfg!(target_os = "macos"), |bar| {
+                    bar.h(px(crate::ui::chrome::TOOLBAR_HEIGHT))
+                        .flex_shrink_0()
+                        .gap_2()
+                        .text_color(cx.theme().muted_foreground)
+                })
+                .when(compact, |bar| {
+                    bar.flex_wrap()
+                        .h_auto()
+                        .min_h(px(crate::ui::chrome::TOOLBAR_HEIGHT))
+                        .gap_1()
+                })
+                .when(!cfg!(target_os = "macos"), |bar| bar.border_b_1())
                 .border_color(cx.theme().border)
+                .when(cfg!(target_os = "macos"), |bar| {
+                    bar.child(
+                        Button::new("close-article")
+                            .small()
+                            .ghost()
+                            .icon(bundled_icon(BundledIcon::Close))
+                            .tooltip(i18n::text(language, "Close"))
+                            .on_click({
+                                let entity = reader_entity.clone();
+                                move |_, _, cx| {
+                                    let _ = entity.update(cx, |_, cx| {
+                                        cx.emit(ArticleViewEvent::CloseArticle)
+                                    });
+                                }
+                            }),
+                    )
+                })
                 .child(
                     div()
                         .flex_1()
                         .text_xs()
+                        .h_full()
+                        .window_control_area(WindowControlArea::Drag)
+                        .on_mouse_down(MouseButton::Left, crate::ui::chrome::drag_titlebar)
                         .text_color(cx.theme().muted_foreground)
-                        .child(preview_text(&summary.feed_title, 28)),
+                        .child(if cfg!(target_os = "macos") {
+                            String::new()
+                        } else {
+                            preview_text(&summary.feed_title, 28)
+                        }),
                 )
+                .when(cfg!(target_os = "macos"), |bar| {
+                    bar.child(
+                        Button::new("toggle-read")
+                            .small()
+                            .ghost()
+                            .icon(if summary.is_read {
+                                bundled_icon(BundledIcon::Circle)
+                            } else {
+                                Icon::new(IconName::CircleCheck)
+                            })
+                            .tooltip(i18n::text(
+                                language,
+                                if summary.is_read {
+                                    "Mark as unread"
+                                } else {
+                                    "Mark as read"
+                                },
+                            ))
+                            .on_click({
+                                let entity = reader_entity.clone();
+                                let next_read = !summary.is_read;
+                                move |_, _, cx| {
+                                    let _ = entity.update(cx, |_, cx| {
+                                        cx.emit(ArticleViewEvent::Mark {
+                                            article_id: id,
+                                            field: MarkField::Read,
+                                            value: next_read,
+                                        })
+                                    });
+                                }
+                            }),
+                    )
+                })
                 .child(
                     Button::new("toggle-star")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .icon(bundled_icon(if starred {
                             BundledIcon::StarFill
@@ -135,6 +212,9 @@ impl ArticleView {
                 .child(
                     Button::new("toggle-hide-images")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .icon(bundled_icon(if self.preferences.hide_images {
                             BundledIcon::ImageOff
@@ -161,6 +241,9 @@ impl ArticleView {
                 .child(
                     Button::new("toggle-later")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .icon(bundled_icon(if read_later {
                             BundledIcon::BookmarkCheck
@@ -186,6 +269,9 @@ impl ArticleView {
                 toolbar = toolbar.child(
                     Button::new("extract-fulltext")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .icon(IconName::FileText)
                         .loading(self.is_extracting)
@@ -222,6 +308,9 @@ impl ArticleView {
                 toolbar = toolbar.child(
                     Button::new("cancel-translation")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .tooltip(i18n::text(language, "Cancel"))
                         .child(
@@ -242,6 +331,9 @@ impl ArticleView {
                 toolbar = toolbar.child(
                     Button::new("translate-article")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .icon(IconName::Globe)
                         .tooltip(translate_label)
@@ -259,6 +351,9 @@ impl ArticleView {
                 toolbar = toolbar.child(
                     Button::new("translation-layout")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .tooltip(i18n::text(
                             language,
@@ -285,6 +380,9 @@ impl ArticleView {
                 toolbar = toolbar.child(
                     Button::new("share-article")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .icon(bundled_icon(BundledIcon::Share))
                         .tooltip(i18n::text(language, "Share link"))
@@ -302,6 +400,9 @@ impl ArticleView {
                 toolbar = toolbar.child(
                     Button::new("open-original")
                         .small()
+                        .when(cfg!(target_os = "macos"), |button| {
+                            button.with_size(gpui_kit::component::Size::Medium)
+                        })
                         .ghost()
                         .icon(IconName::ExternalLink)
                         .tooltip(i18n::text(language, "Open original"))
@@ -312,42 +413,71 @@ impl ArticleView {
                 .published_at
                 .as_deref()
                 .and_then(|value| super::super::date::format_published_at(value, language, true));
+            let reader_line_height: DefiniteLength = if cfg!(target_os = "macos") {
+                px(self.preferences.reader_font_size * self.preferences.reader_line_height).into()
+            } else {
+                rems(self.preferences.reader_line_height).into()
+            };
             let feed_id = summary.feed_id;
-            let mut meta = h_flex().items_center().gap_2().child(
-                div()
-                    .id("article-feed-source")
-                    .cursor_pointer()
-                    .text_color(cx.theme().primary)
-                    .child(summary.feed_title.clone())
-                    .on_click({
-                        let reader_entity = reader_entity.clone();
-                        move |_, _, cx| {
-                            let _ = reader_entity.update(cx, |_, cx| {
-                                cx.emit(ArticleViewEvent::SelectFeed(feed_id));
-                            });
-                        }
-                    }),
-            );
+            let mut source = h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .when(cfg!(target_os = "macos"), |meta| {
+                    meta.flex_col().items_start().gap_0p5()
+                })
+                .child(
+                    div()
+                        .id("article-feed-source")
+                        .min_w_0()
+                        .truncate()
+                        .cursor_pointer()
+                        .text_color(if cfg!(target_os = "macos") {
+                            cx.theme().muted_foreground
+                        } else {
+                            cx.theme().primary
+                        })
+                        .child(summary.feed_title.clone())
+                        .on_click({
+                            let reader_entity = reader_entity.clone();
+                            move |_, _, cx| {
+                                let _ = reader_entity.update(cx, |_, cx| {
+                                    cx.emit(ArticleViewEvent::SelectFeed(feed_id));
+                                });
+                            }
+                        }),
+                );
             if let Some(author) = summary
                 .author
                 .as_deref()
                 .filter(|author| !author.is_empty())
             {
-                meta = meta.child(div().text_color(cx.theme().muted_foreground).child("·"));
-                meta = meta.child(
+                source = source.when(!cfg!(target_os = "macos"), |meta| {
+                    meta.child(div().text_color(cx.theme().muted_foreground).child("·"))
+                });
+                source = source.child(
                     div()
+                        .min_w_0()
+                        .truncate()
                         .text_color(cx.theme().muted_foreground)
                         .child(author.to_owned()),
                 );
             }
-            if let Some(published) = published {
-                meta = meta.child(div().text_color(cx.theme().muted_foreground).child("·"));
-                meta = meta.child(
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(published),
-                );
-            }
+            let meta = h_flex()
+                .w_full()
+                .items_start()
+                .justify_between()
+                .gap_4()
+                .child(source)
+                .when_some(published, |meta, published| {
+                    meta.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(published),
+                    )
+                });
             let mut article_style = TextViewStyle::default();
             article_style.heading_base_font_size = px(18.);
             article_style = article_style.inline_code(HighlightStyle {
@@ -373,10 +503,18 @@ impl ArticleView {
                 });
             let heading = v_flex()
                 .gap_2()
-                .pt_4()
-                .pb_5()
+                .pt(if cfg!(target_os = "macos") {
+                    px(30.)
+                } else {
+                    px(16.)
+                })
+                .pb(if cfg!(target_os = "macos") {
+                    px(30.)
+                } else {
+                    px(20.)
+                })
                 .mb(rems(self.preferences.reader_paragraph_spacing))
-                .border_b_1()
+                .when(!cfg!(target_os = "macos"), |heading| heading.border_b_1())
                 .border_color(cx.theme().border)
                 .child(
                     TextView::html(
@@ -384,11 +522,22 @@ impl ArticleView {
                         escape_html_text(&self.display_title(article, &self.preferences)),
                     )
                     .selectable(true)
-                    .text_3xl()
-                    .font_semibold()
+                    .text_size(px(if compact {
+                        28.
+                    } else if cfg!(target_os = "macos") {
+                        34.
+                    } else {
+                        30.
+                    }))
                     .font(article_font_family(
                         self.preferences.reader_font_family == ReaderFontFamily::Serif,
-                    )),
+                    ))
+                    .when(cfg!(target_os = "macos"), |title| {
+                        title
+                            .font_bold()
+                            .line_height(px(if compact { 36. } else { 42. }))
+                    })
+                    .when(!cfg!(target_os = "macos"), |title| title.font_semibold()),
                 )
                 .when_some(
                     self.display_translated_title(article, &self.preferences),
@@ -408,7 +557,7 @@ impl ArticleView {
             reader = reader.child(
                 v_flex()
                     .flex_1()
-                    .h_full()
+                    .min_h_0()
                     .min_w_0()
                     .on_mouse_down(gpui::MouseButton::Right, {
                         let article_view = reader_entity.clone();
@@ -491,6 +640,8 @@ impl ArticleView {
                     .child(
                         v_flex()
                             .id("article-reader")
+                            .relative()
+                            .overflow_hidden()
                             .flex_1()
                             .min_h_0()
                             .w_full()
@@ -550,104 +701,171 @@ impl ArticleView {
                             )
                             .child(
                                 div()
-                                    .id("article-body-scroll")
                                     .relative()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .w_full()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.scroll)
-                                    .on_scroll_wheel({
-                                        let reader_entity = reader_entity.clone();
-                                        move |_, _, cx| {
-                                            let _ = reader_entity.update(cx, |_, cx| {
-                                                cx.emit(ArticleViewEvent::SaveReadingProgress);
-                                            });
-                                        }
-                                    })
+                                    .top(px(self.elastic_scroll.offset()))
+                                    .size_full()
                                     .child(
-                                        v_flex()
+                                        div()
+                                            .id("article-body-scroll")
+                                            .relative()
+                                            .h_full()
+                                            .min_h_0()
                                             .w_full()
-                                            .max_w(px(self.preferences.reader_content_width))
-                                            .mx_auto()
-                                            .px(px(48.))
-                                            .child(heading)
+                                            .overflow_y_scroll()
+                                            .track_scroll(&self.scroll)
+                                            .on_scroll_wheel({
+                                                let reader_entity = reader_entity.clone();
+                                                move |_, _, cx| {
+                                                    let _ = reader_entity.update(cx, |_, cx| {
+                                                        cx.emit(
+                                                            ArticleViewEvent::SaveReadingProgress,
+                                                        );
+                                                    });
+                                                }
+                                            })
                                             .child(
-                                                TextView::markdown(
-                                                    "article-body",
-                                                    self.body_markdown.clone(),
-                                                )
-                                                .plugin(TranslationMarkdown {
-                                                    style: article_style.clone(),
-                                                    font: article_font_family(
-                                                        self.preferences.reader_font_family
-                                                            == ReaderFontFamily::Serif,
-                                                    ),
-                                                    font_size: px(self
+                                                v_flex()
+                                                    .w_full()
+                                                    .max_w(px(self
                                                         .preferences
-                                                        .reader_font_size),
-                                                    line_height: rems(
-                                                        self.preferences.reader_line_height,
-                                                    ),
-                                                    heading_gap: rems(
-                                                        self.preferences.reader_paragraph_spacing
-                                                            * 0.5,
-                                                    ),
-                                                    image_urls: self.image_urls.clone(),
-                                                    image_viewer: reader_entity.clone(),
-                                                })
-                                                .plugin(ArticleHeadingMarkdown {
-                                                    style: article_style.clone(),
-                                                    font: article_font_family(
-                                                        self.preferences.reader_font_family
-                                                            == ReaderFontFamily::Serif,
-                                                    ),
-                                                    line_height: rems(
-                                                        self.preferences.reader_line_height,
-                                                    ),
-                                                    heading_gap: rems(
-                                                        self.preferences.reader_paragraph_spacing
-                                                            * 0.5,
-                                                    ),
-                                                })
-                                                .plugin(ArticleImageMarkdown {
-                                                    image_urls: self.image_urls.clone(),
-                                                    article_view: reader_entity.clone(),
-                                                })
-                                                .scrollable(false)
-                                                .w_full()
-                                                .font(article_font_family(
-                                                    self.preferences.reader_font_family
-                                                        == ReaderFontFamily::Serif,
-                                                ))
-                                                .text_size(px(self.preferences.reader_font_size))
-                                                .line_height(rems(
-                                                    self.preferences.reader_line_height,
-                                                ))
-                                                .style(article_style)
-                                                .pb_12()
-                                                .on_link_click(move |url, _, _, cx| {
-                                                    if let Some(index) =
-                                                        url.strip_prefix("panda-image://").and_then(
-                                                            |index| index.parse::<usize>().ok(),
+                                                        .reader_content_width))
+                                                    .mx_auto()
+                                                    .px(px(if cfg!(target_os = "macos") {
+                                                        if compact { 24. } else { 56. }
+                                                    } else {
+                                                        48.
+                                                    }))
+                                                    .child(heading)
+                                                    .child(
+                                                        TextView::markdown(
+                                                            "article-body",
+                                                            self.body_markdown.clone(),
                                                         )
-                                                    {
-                                                        let _ =
-                                                            reader_entity.update(cx, |_, cx| {
-                                                                cx.emit(
+                                                        .plugin(TranslationMarkdown {
+                                                            style: article_style.clone(),
+                                                            font: article_font_family(
+                                                                self.preferences.reader_font_family
+                                                                    == ReaderFontFamily::Serif,
+                                                            ),
+                                                            font_size: px(self
+                                                                .preferences
+                                                                .reader_font_size),
+                                                            line_height: reader_line_height,
+                                                            heading_gap: rems(
+                                                                self.preferences
+                                                                    .reader_paragraph_spacing
+                                                                    * 0.5,
+                                                            ),
+                                                            image_urls: self.image_urls.clone(),
+                                                            image_viewer: reader_entity.clone(),
+                                                        })
+                                                        .plugin(ArticleHeadingMarkdown {
+                                                            style: article_style.clone(),
+                                                            font: article_font_family(
+                                                                self.preferences.reader_font_family
+                                                                    == ReaderFontFamily::Serif,
+                                                            ),
+                                                            line_height: reader_line_height,
+                                                            heading_gap: rems(
+                                                                self.preferences
+                                                                    .reader_paragraph_spacing
+                                                                    * 0.5,
+                                                            ),
+                                                        })
+                                                        .plugin(ArticleImageMarkdown {
+                                                            image_urls: self.image_urls.clone(),
+                                                            article_view: reader_entity.clone(),
+                                                        })
+                                                        .scrollable(false)
+                                                        .w_full()
+                                                        .font(article_font_family(
+                                                            self.preferences.reader_font_family
+                                                                == ReaderFontFamily::Serif,
+                                                        ))
+                                                        .text_size(px(self
+                                                            .preferences
+                                                            .reader_font_size))
+                                                        .line_height(reader_line_height)
+                                                        .when(cfg!(target_os = "macos"), |body| {
+                                                            body.text_color(
+                                                                cx.theme().foreground.opacity(0.84),
+                                                            )
+                                                        })
+                                                        .style(article_style)
+                                                        .pb_12()
+                                                        .on_link_click(move |url, _, _, cx| {
+                                                            if let Some(index) = url
+                                                                .strip_prefix("panda-image://")
+                                                                .and_then(|index| {
+                                                                    index.parse::<usize>().ok()
+                                                                })
+                                                            {
+                                                                let _ = reader_entity.update(
+                                                                    cx,
+                                                                    |_, cx| {
+                                                                        cx.emit(
                                                                     ArticleViewEvent::OpenImage(
                                                                         index,
                                                                     ),
                                                                 );
-                                                            });
-                                                    } else {
-                                                        cx.open_url(url);
-                                                    }
-                                                }),
-                                            )
-                                            .child(Scrollbar::vertical(&self.scroll)),
+                                                                    },
+                                                                );
+                                                            } else {
+                                                                cx.open_url(url);
+                                                            }
+                                                        }),
+                                                    ),
+                                            ),
                                     ),
-                            ),
+                            )
+                            .child(Scrollbar::vertical(&self.scroll))
+                            .when(
+                                cfg!(target_os = "macos") && self.elastic_scroll.offset() < -4.,
+                                |body| {
+                                    body.child(
+                                        h_flex()
+                                            .absolute()
+                                            .bottom_0()
+                                            .w_full()
+                                            .h(px(-self.elastic_scroll.offset()))
+                                            .items_center()
+                                            .justify_center()
+                                            .gap_2()
+                                            .text_sm()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(Icon::new(IconName::ChevronDown).size(px(16.)))
+                                            .child(i18n::text(language, "Next article")),
+                                    )
+                                },
+                            )
+                            .when(cfg!(target_os = "macos"), |body| {
+                                body.child(crate::ui::elastic_scroll::capture_with(
+                                    cx.entity().downgrade(),
+                                    self.scroll.clone(),
+                                    |reader| &mut reader.elastic_scroll,
+                                    |reader, event, cx| {
+                                        match event.touch_phase {
+                                            TouchPhase::Started => {
+                                                reader.next_article_gesture.begin()
+                                            }
+                                            TouchPhase::Ended | TouchPhase::Cancelled => {
+                                                reader.next_article_gesture.end()
+                                            }
+                                            TouchPhase::Moved => {}
+                                        }
+                                        cx.emit(ArticleViewEvent::SaveReadingProgress);
+                                        if reader.elastic_scroll.is_touch_active()
+                                            && reader.next_article_gesture.update(
+                                                reader.elastic_scroll.offset(),
+                                                reader.scroll.bounds().size.height.as_f32(),
+                                            )
+                                        {
+                                            reader.elastic_scroll.reset_for_navigation();
+                                            cx.emit(ArticleViewEvent::NextArticle);
+                                        }
+                                    },
+                                ))
+                            }),
                     ),
             );
         } else if self.requested_article_id.is_some() {
@@ -655,35 +873,61 @@ impl ArticleView {
                 reader = reader.child(self.render_loading_skeleton(cx));
             }
         } else {
-            reader = reader.items_center().justify_center().child(
-                v_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(div().text_base().font_semibold().child("Panda Reader"))
-                    .child(
+            reader = reader
+                .when(cfg!(target_os = "macos"), |reader| {
+                    reader.child(
                         div()
-                            .text_2xl()
-                            .font_semibold()
-                            .child(i18n::text(language, "Start reading")),
+                            .h(px(crate::ui::chrome::TOOLBAR_HEIGHT))
+                            .w_full()
+                            .flex_shrink_0()
+                            .window_control_area(WindowControlArea::Drag)
+                            .on_mouse_down(MouseButton::Left, crate::ui::chrome::drag_titlebar),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(i18n::text(
-                                language,
-                                "Select an article from the list to begin",
-                            )),
-                    ),
-            );
+                })
+                .child(div().flex_1())
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .items_center()
+                        .when(!cfg!(target_os = "macos"), |view| {
+                            view.child(div().text_base().font_semibold().child("Reader"))
+                        })
+                        .when(cfg!(target_os = "macos"), |view| {
+                            view.child(
+                                Icon::new(IconName::BookOpen)
+                                    .size(px(40.))
+                                    .text_color(cx.theme().border),
+                            )
+                        })
+                        .child(
+                            div()
+                                .text_2xl()
+                                .font_semibold()
+                                .child(i18n::text(language, "Start reading")),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(i18n::text(
+                                    language,
+                                    "Select an article from the list to begin",
+                                )),
+                        ),
+                )
+                .child(div().flex_1());
         }
         reader
     }
 }
 
 impl Render for ArticleView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.render_reader(cx)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if cfg!(target_os = "macos") {
+            self.elastic_scroll
+                .animate(window, cx, self.article.is_some());
+        }
+        self.render_reader(window, cx)
     }
 }
 
@@ -691,7 +935,7 @@ struct TranslationMarkdown {
     style: TextViewStyle,
     font: gpui::Font,
     font_size: gpui::Pixels,
-    line_height: gpui::Rems,
+    line_height: gpui::DefiniteLength,
     heading_gap: gpui::Rems,
     image_urls: Vec<String>,
     image_viewer: gpui::WeakEntity<ArticleView>,
@@ -852,7 +1096,7 @@ impl MarkdownPlugin for ArticleImageMarkdown {
 struct ArticleHeadingMarkdown {
     style: TextViewStyle,
     font: gpui::Font,
-    line_height: gpui::Rems,
+    line_height: gpui::DefiniteLength,
     heading_gap: gpui::Rems,
 }
 

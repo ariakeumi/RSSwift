@@ -195,6 +195,29 @@ pub enum Scope {
     Later,
     Feed(i64),
     Folder(String),
+    UnreadFeed(i64),
+    UnreadFolder(String),
+}
+
+impl Scope {
+    pub fn is_unread(&self) -> bool {
+        matches!(
+            self,
+            Self::Unread | Self::UnreadFeed(_) | Self::UnreadFolder(_)
+        )
+    }
+
+    /// Keep the unread filter while navigating into a feed or folder.
+    /// Explicit library shortcuts always switch to their requested scope.
+    pub fn with_unread_only(self, unread_only: bool) -> Self {
+        match (self, unread_only) {
+            (Self::Feed(id) | Self::UnreadFeed(id), true) => Self::UnreadFeed(id),
+            (Self::Folder(name) | Self::UnreadFolder(name), true) => Self::UnreadFolder(name),
+            (Self::UnreadFeed(id), false) => Self::Feed(id),
+            (Self::UnreadFolder(name), false) => Self::Folder(name),
+            (scope, _) => scope,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

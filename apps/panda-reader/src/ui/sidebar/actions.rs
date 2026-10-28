@@ -1,8 +1,53 @@
-use crate::services::favicon::{feed_host, fetch_favicon, local_favicon_path};
+use crate::services::favicon::{
+    FAVICON_RETRY_DELAY, feed_host, feed_site_url, fetch_favicon, local_favicon_path,
+};
 use crate::ui::window::ReaderWindow;
 use gpui_kit::*;
 
 impl ReaderWindow {
+    pub(in crate::ui) fn cycle_subscription(
+        &mut self,
+        backwards: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let sidebar = self.sidebar.read(cx);
+        let scope = super::rows::cycle_subscription_scope(
+            &sidebar.feeds,
+            &sidebar.folder_order,
+            &sidebar.collapsed_folders,
+            &sidebar.selected_scope,
+            backwards,
+        );
+        if let Some(scope) = scope {
+            self.select_scope(scope, cx);
+            self.focus_handle.focus(window, cx);
+        }
+    }
+
+    pub(in crate::ui) fn select_subscription(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.reader_shortcuts_allowed(window, cx) {
+            return;
+        }
+        let sidebar = self.sidebar.read(cx);
+        let id = super::rows::sidebar_feed_at(
+            &sidebar.feeds,
+            &sidebar.folder_order,
+            &sidebar.collapsed_folders,
+            sidebar.selected_scope.is_unread(),
+            index,
+        );
+        if let Some(id) = id {
+            self.select_scope(panda_core::Scope::Feed(id), cx);
+            self.focus_handle.focus(window, cx);
+        }
+    }
+
     pub(in crate::ui) fn unread_total(&self, cx: &App) -> i64 {
         self.sidebar
             .read(cx)
@@ -13,6 +58,10 @@ impl ReaderWindow {
     }
 
     pub(in crate::ui) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        if cfg!(target_os = "macos") && !self.list.read(cx).sidebar_available {
+            self.set_flash(self.t("Widen the window to show the sidebar"), cx);
+            return;
+        }
         self.preferences.sidebar_collapsed = !self.preferences.sidebar_collapsed;
         self.save_preferences();
         cx.notify();
@@ -141,23 +190,33 @@ impl ReaderWindow {
                 continue;
             }
             if !self.sidebar.update(cx, |sidebar, _| {
-                sidebar.favicon_requested.insert(host.clone())
+                let now = std::time::Instant::now();
+                if sidebar
+                    .favicon_requested
+                    .get(&host)
+                    .is_some_and(|last| now.duration_since(*last) < FAVICON_RETRY_DELAY)
+                {
+                    return false;
+                }
+                sidebar.favicon_requested.insert(host.clone(), now);
+                true
             }) {
                 continue;
             }
-            let site_url = feed
-                .site_url
-                .clone()
-                .unwrap_or_else(|| feed.feed_url.clone());
+            let Some(site_url) = feed_site_url(feed.site_url.as_deref(), &feed.feed_url) else {
+                continue;
+            };
             let icon_dir = icons_dir.clone();
             let weak = cx.entity().downgrade();
             let http_client = cx.http_client();
             cx.spawn(async move |_, cx| {
-                let result = fetch_favicon(http_client, &host, &site_url, &icon_dir).await;
+                let result = fetch_favicon(http_client, &host, site_url.as_str(), &icon_dir).await;
                 if let Err(error) = result {
                     eprintln!("could not fetch feed icon for {host}: {error}");
                 }
-                let _ = weak.update(cx, |_, cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.sidebar.update(cx, |_, cx| cx.notify());
+                    this.list.update(cx, |_, cx| cx.notify());
                     cx.notify();
                 });
             })

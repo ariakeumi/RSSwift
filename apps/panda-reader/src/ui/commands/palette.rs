@@ -153,6 +153,29 @@ impl PaletteState {
         let muted = cx.theme().muted_foreground;
         let fg = cx.theme().foreground;
 
+        let navigation = [
+            super::keymap::action_shortcuts(&PaletteMoveUp, &owner.preferences),
+            super::keymap::action_shortcuts(&PaletteMoveDown, &owner.preferences),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" / ");
+        let footer = [
+            ((!navigation.is_empty()).then_some(navigation), "Navigate"),
+            (
+                super::keymap::action_shortcuts(&PaletteConfirm, &owner.preferences),
+                "Run",
+            ),
+            (
+                super::keymap::action_shortcuts(&PaletteDismiss, &owner.preferences),
+                "Close",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(keys, label)| keys.map(|keys| format!("{keys} {}", owner.t(label))))
+        .collect::<Vec<_>>()
+        .join(" · ");
         let mut rows = v_flex().w_full();
         let mut last_group = None;
         let empty_query = self.query.trim().is_empty();
@@ -173,7 +196,7 @@ impl PaletteState {
             let is_selected = index == selected;
             let kind = item.kind;
             let title = item.localized_title(language);
-            let chord = item.display_chord(owner.preferences.vim_navigation);
+            let chord = super::keymap::command_shortcuts(item.kind, &owner.preferences);
             rows = rows.child(
                 h_flex()
                     .id(("palette-row", index))
@@ -281,7 +304,7 @@ impl PaletteState {
                             .border_color(border)
                             .text_xs()
                             .text_color(muted)
-                            .child(owner.t("↑↓ navigate · Enter run · Esc close"))
+                            .child(div().flex_1().min_w_0().truncate().child(footer))
                             .child(div().text_color(accent).child(format!(
                                 "{}/{}",
                                 if items.is_empty() { 0 } else { selected + 1 },

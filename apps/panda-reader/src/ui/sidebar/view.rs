@@ -1,5 +1,6 @@
 use crate::app::preferences::LibrarySource;
 use crate::services::favicon::{feed_host, local_favicon_path};
+use crate::ui::chrome::SIDEBAR_WIDTH;
 use crate::ui::components::letter_avatar;
 use crate::ui::components::{BundledIcon, bundled_icon, preview_text, sidebar_font};
 use gpui_kit::base::{StyledExt as _, v_virtual_list};
@@ -16,32 +17,26 @@ use gpui_kit::*;
 use panda_core::{Feed, Scope};
 use std::rc::Rc;
 
+use super::rows::{SidebarRow, sidebar_rows};
 use super::state::{Sidebar, SidebarEvent};
-
-enum SidebarRow {
-    Feed {
-        feed_index: usize,
-        nested: bool,
-        has_error: bool,
-    },
-    Folder {
-        name: String,
-        unread: i64,
-        collapsed: bool,
-    },
-}
 
 impl SidebarRow {
     fn height(&self) -> f32 {
         match self {
             Self::Feed { has_error, .. } => {
                 if *has_error {
-                    44.
+                    if cfg!(target_os = "macos") { 52. } else { 44. }
+                } else {
+                    if cfg!(target_os = "macos") { 40. } else { 30. }
+                }
+            }
+            Self::Folder { .. } => {
+                if cfg!(target_os = "macos") {
+                    40.
                 } else {
                     30.
                 }
             }
-            Self::Folder { .. } => 30.,
         }
     }
 }
@@ -81,16 +76,26 @@ impl Sidebar {
         cx: &mut Context<Sidebar>,
     ) -> impl IntoElement {
         let id = feed.id;
-        let is_selected = selected_scope == &Scope::Feed(id);
+        let is_selected = matches!(selected_scope, Scope::Feed(selected) | Scope::UnreadFeed(selected) if *selected == id);
         let menu_emit = emit;
         let event_for_feed = event_entity.clone();
         let menu_feed = feed.clone();
-        let sidebar_bg = cx.theme().sidebar;
+        let sidebar_bg = if cfg!(target_os = "macos") {
+            transparent_black()
+        } else {
+            cx.theme().sidebar
+        };
         let active_bg = cx.theme().sidebar_accent;
         h_flex()
             .id(("feed-row", id as u64))
             .w_full()
-            .h(px(if feed.last_error.is_some() { 44. } else { 30. }))
+            .h(px(if cfg!(target_os = "macos") {
+                if feed.last_error.is_some() { 52. } else { 40. }
+            } else if feed.last_error.is_some() {
+                44.
+            } else {
+                30.
+            }))
             .items_center()
             .rounded(cx.theme().radius)
             .bg(if is_selected { active_bg } else { sidebar_bg })
@@ -111,11 +116,15 @@ impl Sidebar {
                         let danger = feed.last_error.is_some();
                         let accent_bg = if danger {
                             cx.theme().danger.opacity(0.18)
+                        } else if cfg!(target_os = "macos") {
+                            cx.theme().foreground.opacity(0.08)
                         } else {
                             cx.theme().accent.opacity(0.16)
                         };
                         let accent_fg = if danger {
                             cx.theme().danger
+                        } else if cfg!(target_os = "macos") {
+                            cx.theme().muted_foreground
                         } else {
                             cx.theme().accent
                         };
@@ -174,7 +183,11 @@ impl Sidebar {
                             .child(
                                 div()
                                     .overflow_hidden()
-                                    .text_sm()
+                                    .text_size(px(if cfg!(target_os = "macos") {
+                                        15.
+                                    } else {
+                                        13.
+                                    }))
                                     .truncate()
                                     .child(feed.title.clone()),
                             )
@@ -190,7 +203,12 @@ impl Sidebar {
                             }),
                     )
                     .when(feed.unread > 0, |row| {
-                        row.child(div().text_xs().child(feed.unread.to_string()))
+                        row.child(
+                            div()
+                                .text_size(px(if cfg!(target_os = "macos") { 14. } else { 12. }))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(feed.unread.to_string()),
+                        )
                     })
                     .on_click(move |_, _, cx| {
                         let _ = event_for_feed.update(cx, |_, cx| {
@@ -235,11 +253,13 @@ impl Sidebar {
         h_flex()
             .id(("folder-row", folder_key))
             .w_full()
-            .h(px(30.))
+            .h(px(if cfg!(target_os = "macos") { 40. } else { 30. }))
             .items_center()
             .rounded(cx.theme().radius)
             .bg(if selected {
                 cx.theme().sidebar_accent
+            } else if cfg!(target_os = "macos") {
+                transparent_black()
             } else {
                 cx.theme().sidebar
             })
@@ -312,16 +332,21 @@ impl Sidebar {
                     .pr_2()
                     .py_1()
                     .cursor_pointer()
-                    .child(folder_icon)
+                    .when(!cfg!(target_os = "macos"), |row| row.child(folder_icon))
                     .child(
                         div()
                             .flex_1()
                             .overflow_hidden()
-                            .text_sm()
+                            .text_size(px(if cfg!(target_os = "macos") { 15. } else { 13. }))
                             .child(folder.to_owned()),
                     )
                     .when(unread > 0, |row| {
-                        row.child(div().text_xs().child(unread.to_string()))
+                        row.child(
+                            div()
+                                .text_size(px(if cfg!(target_os = "macos") { 14. } else { 12. }))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(unread.to_string()),
+                        )
                     })
                     .on_click(move |_, _, cx| {
                         let folder = folder_for_scope.clone();
@@ -332,76 +357,35 @@ impl Sidebar {
             )
     }
 
-    pub(in crate::ui) fn render_sidebar(&mut self, cx: &mut Context<Sidebar>) -> impl IntoElement {
+    pub(in crate::ui) fn render_sidebar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Sidebar>,
+    ) -> impl IntoElement {
+        self.elastic_scroll
+            .animate(window, cx, !self.feeds.is_empty());
         let all_feeds = &self.feeds;
         let scroll = self.scroll.clone();
         let is_refreshing = self.is_refreshing;
         let language = self.language;
-        let selected_scope = self.selected_scope.clone();
         let folder_icons = self.folder_icons.clone();
         let sidebar_bg = cx.theme().sidebar;
         let sidebar_text = cx.theme().sidebar_foreground;
-        let mut folders: std::collections::HashMap<String, Vec<usize>> =
-            std::collections::HashMap::new();
-        for (index, feed) in all_feeds.iter().enumerate() {
-            folders
-                .entry(feed.folder.clone().unwrap_or_default())
-                .or_default()
-                .push(index);
-        }
-        for feeds in folders.values_mut() {
-            feeds.sort_by_cached_key(|index| all_feeds[*index].title.to_lowercase());
-        }
-        let mut folder_names = folders
-            .keys()
-            .filter(|name| !name.is_empty())
-            .cloned()
-            .collect::<Vec<_>>();
-        folder_names.sort_by_key(|name| name.to_lowercase());
-        let mut folder_order = self
-            .folder_order
-            .iter()
-            .filter(|name| folder_names.iter().any(|folder| folder == *name))
-            .cloned()
-            .collect::<Vec<_>>();
-        for name in &folder_names {
-            if !folder_order.iter().any(|existing| existing == name) {
-                folder_order.push(name.clone());
-            }
-        }
-
-        let mut rows = Vec::with_capacity(all_feeds.len() + folder_order.len());
-        if let Some(root_feeds) = folders.remove("") {
-            rows.extend(root_feeds.into_iter().map(|feed_index| SidebarRow::Feed {
-                feed_index,
-                nested: false,
-                has_error: all_feeds[feed_index].last_error.is_some(),
-            }));
-        }
-        for folder in folder_order {
-            let Some(feeds) = folders.remove(&folder) else {
-                continue;
-            };
-            let collapsed = self.collapsed_folders.iter().any(|name| name == &folder);
-            let unread = feeds.iter().map(|index| all_feeds[*index].unread).sum();
-            rows.push(SidebarRow::Folder {
-                name: folder,
-                unread,
-                collapsed,
-            });
-            if !collapsed {
-                rows.extend(feeds.into_iter().map(|feed_index| SidebarRow::Feed {
-                    feed_index,
-                    nested: true,
-                    has_error: all_feeds[feed_index].last_error.is_some(),
-                }));
-            }
-        }
-        let item_sizes = Rc::new(
-            rows.iter()
-                .map(|row| size(px(228.), px(row.height() + 2.)))
-                .collect::<Vec<_>>(),
+        let rows = sidebar_rows(
+            all_feeds,
+            &self.folder_order,
+            &self.collapsed_folders,
+            self.selected_scope.is_unread(),
         );
+        let mut item_sizes = rows
+            .iter()
+            .map(|row| size(px(SIDEBAR_WIDTH), px(row.height() + 2.)))
+            .collect::<Vec<_>>();
+        // A scrollable footer leaves breathing room after the final subscription.
+        if cfg!(target_os = "macos") && !rows.is_empty() {
+            item_sizes.push(size(px(SIDEBAR_WIDTH), px(32.)));
+        }
+        let item_sizes = Rc::new(item_sizes);
         let rows = Rc::new(rows);
         let scroll = scroll.clone();
         let event_entity = cx.entity().downgrade();
@@ -414,7 +398,11 @@ impl Sidebar {
             item_sizes,
             move |this, range, _window, cx| {
                 range
-                    .map(|index| match &rows[index] {
+                    .map(|index| {
+                        if index == rows.len() {
+                            return div().h(px(32.)).into_any_element();
+                        }
+                        match &rows[index] {
                         SidebarRow::Feed {
                             feed_index, nested, ..
                         } => {
@@ -447,99 +435,111 @@ impl Sidebar {
                             name,
                             *unread,
                             *collapsed,
-                            matches!(&this.selected_scope, Scope::Folder(selected) if selected == name),
+                            matches!(&this.selected_scope, Scope::Folder(selected) | Scope::UnreadFolder(selected) if selected == name),
                             folder_icons.get(name).map(String::as_str).unwrap_or("folder"),
                             this.language,
                             cx,
                         )
                         .into_any_element(),
-                    })
+                    }})
                     .collect::<Vec<_>>()
             },
         )
         .track_scroll(&scroll)
         .size_full();
         v_flex()
-            .w(px(228.))
+            .w(px(SIDEBAR_WIDTH))
+            .flex_shrink_0()
             .h_full()
             .font(sidebar_font())
-            .bg(sidebar_bg)
+            .when(!cfg!(target_os = "macos"), |view| view.bg(sidebar_bg))
             .text_color(sidebar_text)
-            .border_r_1()
+            .when(!cfg!(target_os = "macos"), |view| view.border_r_1())
             .border_color(cx.theme().sidebar_border)
-            .child(div().h(px(8.)))
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .px_2()
-                    .child(Sidebar::scope_row(
-                        language,
-                        &selected_scope,
-                        event_entity.clone(),
-                        "scope-all",
-                        "All Articles",
-                        IconName::BookOpen,
-                        Scope::All,
-                        cx,
-                    ))
-                    .child(Sidebar::scope_row(
-                        language,
-                        &selected_scope,
-                        event_entity.clone(),
-                        "scope-unread",
-                        "Unread",
-                        IconName::Inbox,
-                        Scope::Unread,
-                        cx,
-                    ))
-                    .child(Sidebar::scope_row(
-                        language,
-                        &selected_scope,
-                        event_entity.clone(),
-                        "scope-starred",
-                        "Starred",
-                        IconName::Star,
-                        Scope::Starred,
-                        cx,
-                    ))
-                    .child(Sidebar::scope_row(
-                        language,
-                        &selected_scope,
-                        event_entity.clone(),
-                        "scope-later",
-                        "Read Later",
-                        IconName::Inbox,
-                        Scope::Later,
-                        cx,
-                    )),
-            )
+            .when(cfg!(target_os = "macos"), |view| {
+                let source = match self.library_source {
+                    LibrarySource::Local => "Reader",
+                    LibrarySource::Miniflux => "Miniflux",
+                    LibrarySource::FreshRss => "FreshRSS",
+                };
+                let refreshed = if is_refreshing {
+                    crate::ui::i18n::text(language, "Syncing…").to_owned()
+                } else {
+                    self.last_refresh_at
+                        .as_deref()
+                        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+                        .map(|date| {
+                            date.with_timezone(&chrono::Local)
+                                .format("%H:%M")
+                                .to_string()
+                        })
+                        .map(|time| crate::ui::i18n::format(language, "Last refresh: {}", time))
+                        .unwrap_or_else(|| crate::ui::i18n::text(language, "Feeds").to_owned())
+                };
+                view.child(
+                    v_flex()
+                        .px_5()
+                        .pt_4()
+                        .pb_4()
+                        .gap_1()
+                        .child(div().text_size(px(30.)).font_bold().child(source))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(refreshed),
+                        ),
+                )
+            })
+            .when(!cfg!(target_os = "macos"), |view| {
+                view.child(div().h(px(8.)))
+            })
             .child(
                 h_flex()
                     .items_center()
                     .justify_between()
                     .px_4()
-                    .pt_4()
-                    .pb_1()
-                    .text_xs()
+                    .pt(if cfg!(target_os = "macos") {
+                        px(14.)
+                    } else {
+                        px(16.)
+                    })
+                    .pb(if cfg!(target_os = "macos") {
+                        px(12.)
+                    } else {
+                        px(4.)
+                    })
+                    .text_size(px(if cfg!(target_os = "macos") { 17. } else { 12. }))
+                    .when(cfg!(target_os = "macos"), |row| row.font_bold())
                     .text_color(cx.theme().muted_foreground)
-                    .child(crate::ui::i18n::text(language, "Feeds"))
-                    .child(
-                        Button::new("refresh")
-                            .small()
-                            .ghost()
-                            .icon(bundled_icon(BundledIcon::Refresh))
-                            .tooltip(crate::ui::i18n::text(
-                                language,
-                                "Refresh feeds (Shift-click to force refresh)",
-                            ))
-                            .loading(is_refreshing)
-                            .on_click(move |event: &ClickEvent, _, cx| {
-                                let force = event.modifiers().shift;
-                                let _ = event_entity.update(cx, |_, cx| {
-                                    cx.emit(SidebarEvent::Refresh { force });
-                                });
-                            }),
-                    ),
+                    .child(crate::ui::i18n::text(
+                        language,
+                        if cfg!(target_os = "macos") {
+                            "Folders"
+                        } else {
+                            "Feeds"
+                        },
+                    ))
+                    .when(!cfg!(target_os = "macos"), |row| {
+                        row.child(
+                            Button::new("refresh")
+                                .small()
+                                .ghost()
+                                .icon(bundled_icon(BundledIcon::Refresh))
+                                .tooltip(crate::ui::i18n::text(
+                                    language,
+                                    "Refresh feeds (Shift-click to force refresh)",
+                                ))
+                                .loading(is_refreshing)
+                                .on_click(move |event: &ClickEvent, _, cx| {
+                                    let force = event.modifiers().shift;
+                                    let _ = event_entity.update(cx, |_, cx| {
+                                        cx.emit(SidebarEvent::Refresh { force });
+                                    });
+                                }),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -549,67 +549,27 @@ impl Sidebar {
                     .min_h_0()
                     .overflow_hidden()
                     .px_2()
-                    .child(feed_list)
+                    .child(
+                        div()
+                            .relative()
+                            .top(px(self.elastic_scroll.offset()))
+                            .size_full()
+                            .child(feed_list),
+                    )
+                    .when(cfg!(target_os = "macos"), |list| {
+                        list.child(crate::ui::elastic_scroll::capture(
+                            cx.entity().downgrade(),
+                            scroll.base_handle().clone(),
+                            |sidebar| &mut sidebar.elastic_scroll,
+                        ))
+                    })
                     .child(Scrollbar::vertical(&scroll)),
             )
-    }
-
-    pub(in crate::ui) fn scope_row(
-        language: crate::app::preferences::Language,
-        selected_scope: &Scope,
-        event_entity: WeakEntity<Sidebar>,
-        id: &'static str,
-        label: &'static str,
-        icon: IconName,
-        scope: Scope,
-        cx: &mut Context<Sidebar>,
-    ) -> impl IntoElement {
-        let selected = selected_scope == &scope;
-        let scope_for_click = scope.clone();
-        h_flex()
-            .id(id)
-            .w_full()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .py_1()
-            .rounded(cx.theme().radius)
-            .cursor_pointer()
-            .hover(|style| style.bg(cx.theme().sidebar_accent))
-            .bg(if selected {
-                cx.theme().sidebar_accent
-            } else {
-                cx.theme().sidebar
-            })
-            .text_color(if selected {
-                cx.theme().sidebar_accent_foreground
-            } else {
-                cx.theme().sidebar_foreground
-            })
-            .child(match &scope {
-                Scope::All => bundled_icon(BundledIcon::ListFlat).small(),
-                Scope::Starred => bundled_icon(BundledIcon::Star).small(),
-                Scope::Later => bundled_icon(BundledIcon::Bookmark).small(),
-                Scope::Folder(_) => Icon::new(IconName::FolderClosed).small(),
-                _ => Icon::new(icon).small(),
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .text_sm()
-                    .child(crate::ui::i18n::text(language, label)),
-            )
-            .on_click(move |_, _, cx| {
-                let scope = scope_for_click.clone();
-                let _ = event_entity.update(cx, |_, cx| {
-                    cx.emit(SidebarEvent::SelectScope(scope));
-                });
-            })
     }
 }
 
 impl Render for Sidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.render_sidebar(cx)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.render_sidebar(window, cx)
     }
 }

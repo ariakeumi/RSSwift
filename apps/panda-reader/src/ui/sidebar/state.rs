@@ -4,21 +4,23 @@ use gpui_kit::base::VirtualListScrollHandle;
 use gpui_kit::*;
 use panda_core::Feed;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
 };
 
 pub(in crate::ui) struct Sidebar {
     pub(in crate::ui) feeds: Vec<Feed>,
     pub(in crate::ui) scroll: VirtualListScrollHandle,
+    pub(super) elastic_scroll: crate::ui::elastic_scroll::ElasticScroll,
     pub(in crate::ui) pending_remove_feed: Option<i64>,
-    pub(in crate::ui) favicon_requested: HashSet<String>,
+    pub(in crate::ui) favicon_requested: HashMap<String, std::time::Instant>,
     pub(in crate::ui) icons_dir: PathBuf,
     pub(in crate::ui) is_refreshing: bool,
     pub(in crate::ui) selected_scope: panda_core::Scope,
     pub(in crate::ui) language: Language,
     pub(in crate::ui) library_source: LibrarySource,
     pub(in crate::ui) folder_order: Vec<String>,
+    pub(in crate::ui) last_refresh_at: Option<String>,
     pub(in crate::ui) collapsed_folders: Vec<String>,
     pub(in crate::ui) folder_icons: BTreeMap<String, String>,
 }
@@ -37,14 +39,16 @@ impl Sidebar {
         Self {
             feeds: Vec::new(),
             scroll: VirtualListScrollHandle::new(),
+            elastic_scroll: Default::default(),
             pending_remove_feed: None,
-            favicon_requested: HashSet::new(),
+            favicon_requested: HashMap::new(),
             icons_dir,
             is_refreshing: false,
             selected_scope: panda_core::Scope::All,
             language,
             library_source: LibrarySource::Local,
             folder_order: Vec::new(),
+            last_refresh_at: None,
             collapsed_folders: Vec::new(),
             folder_icons: BTreeMap::new(),
         }

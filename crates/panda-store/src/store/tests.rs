@@ -1863,3 +1863,68 @@ fn revisions_scale_compares_full_scan_vs_page_ids() {
         );
     }
 }
+
+#[test]
+fn unread_feed_and_folder_scopes_filter_before_search_and_pagination() {
+    let (_directory, store) = test_store();
+    store
+        .connection
+        .execute_batch(
+            "INSERT INTO feeds(id,feed_url,title,folder) VALUES
+            (1,'https://example.com/one','One','News'),
+            (2,'https://example.com/two','Two','News'),
+            (3,'https://example.com/other','Other','Other');
+         INSERT INTO articles(id,feed_id,guid,title,is_read) VALUES
+            (1,1,'a','match first',0),
+            (2,1,'b','match read',1),
+            (3,1,'c','match second',0),
+            (4,2,'d','match sibling',0),
+            (5,3,'e','match outside',0);",
+        )
+        .unwrap();
+    for id in 1..=5 {
+        sync_article_fts(&store.connection, id).unwrap();
+    }
+    let page = store
+        .snapshot(Scope::UnreadFeed(1), "match", 1, None, true)
+        .unwrap();
+    assert!(page.has_more);
+    assert_eq!(page.articles[0].id, 3);
+    let cursor = ArticleCursor::from_summary(&page.articles[0]);
+    let next = store
+        .snapshot(Scope::UnreadFeed(1), "match", 2, Some(&cursor), false)
+        .unwrap();
+    assert!(!next.has_more);
+    assert_eq!(next.articles[0].id, 1);
+    let folder = store
+        .snapshot(Scope::UnreadFolder("News".into()), "match", 20, None, true)
+        .unwrap();
+    assert_eq!(
+        folder
+            .articles
+            .iter()
+            .map(|article| article.id)
+            .collect::<Vec<_>>(),
+        vec![4, 3, 1]
+    );
+    // Hidden subscriptions are retained in the library, including zero-unread feeds.
+    assert_eq!(folder.feeds.len(), 3);
+    assert_eq!(store.mark_all_read(Scope::UnreadFeed(1), "").unwrap(), 2);
+    assert_eq!(
+        store
+            .mark_all_read(Scope::UnreadFolder("News".into()), "")
+            .unwrap(),
+        1
+    );
+    let remaining = store.snapshot(Scope::Unread, "", 20, None, false).unwrap();
+    assert_eq!(remaining.articles.len(), 1);
+    assert_eq!(remaining.articles[0].id, 5);
+    assert_eq!(
+        store
+            .snapshot(Scope::Feed(1), "", 20, None, false)
+            .unwrap()
+            .articles
+            .len(),
+        3
+    );
+}

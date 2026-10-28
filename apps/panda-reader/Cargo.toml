@@ -17,6 +17,7 @@ bench = false
 ammonia.workspace = true
 anyhow.workspace = true
 arboard.workspace = true
+avif-decode = { version = "=3.0.0", default-features = false }
 base64 = "=0.22.1"
 chrono.workspace = true
 directories.workspace = true
@@ -50,6 +51,12 @@ tempfile.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 url.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.4"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "NSButton"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry"] }
+raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell"] }

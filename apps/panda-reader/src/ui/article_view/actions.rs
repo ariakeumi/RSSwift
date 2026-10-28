@@ -71,14 +71,15 @@ impl ArticleView {
                 if bytes.len() > MAX_IMAGE_BYTES {
                     return Err("Image exceeds the 16 MiB copy limit".to_owned());
                 }
-                let decoded = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
-                let mut png = std::io::Cursor::new(Vec::new());
-                decoded
-                    .write_to(&mut png, image::ImageFormat::Png)
-                    .map_err(|error| error.to_string())?;
+                let png =
+                    cx.background_executor()
+                        .spawn(async move {
+                            crate::services::article_images::decode_article_image(&bytes)
+                        })
+                        .await?;
                 Ok(Arc::new(gpui_kit::gpui::Image::from_bytes(
                     gpui_kit::gpui::ImageFormat::Png,
-                    png.into_inner(),
+                    png,
                 )))
             }
             .await;
@@ -93,6 +94,8 @@ impl ArticleView {
                     this.article_image_cache_order.push_back(url.clone());
                     this.article_image_cache.insert(url, image);
                     cx.notify();
+                } else if let Err(error) = result {
+                    eprintln!("article image could not be loaded: {error}");
                 }
             });
         })
@@ -138,6 +141,8 @@ impl ReaderWindow {
             reader.image_viewer_url = None;
             reader.image_urls.clear();
             reader.scroll.set_offset(point(px(0.), px(0.)));
+            reader.elastic_scroll.reset_for_navigation();
+            reader.next_article_gesture.end();
             reader.is_extracting = false;
             reader.translating_article_id = None;
             reader.translation_incomplete = false;
@@ -178,32 +183,11 @@ impl ReaderWindow {
             paragraph_indent: self.preferences.paragraph_indent,
             reply,
         });
-        let services = self.services.clone();
-        // Optimistic list update — avoid a full snapshot round-trip.
-        let newly_read_feed = self.update_article_list(cx, |list, _| {
+        self.update_article_list(cx, |list, _| {
+            list.pending_navigation = None;
             list.selected_article = Some(id);
-            if let Some(summary) = Arc::make_mut(&mut list.articles)
-                .iter_mut()
-                .find(|article| article.id == id)
-            {
-                if !summary.is_read {
-                    summary.is_read = true;
-                    Some(summary.feed_id)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
         });
-        if let Some(feed_id) = newly_read_feed {
-            self.sidebar.update(cx, |sidebar, cx| {
-                if let Some(feed) = sidebar.feeds.iter_mut().find(|feed| feed.id == feed_id) {
-                    feed.unread = feed.unread.saturating_sub(1);
-                }
-                cx.notify();
-            });
-        }
+        self.hide_read_articles(cx);
         self.sync_status_bar(cx);
         cx.spawn(async move |this, cx| {
             let result = response
@@ -218,8 +202,9 @@ impl ReaderWindow {
                 match result {
                     Ok(prepared) => {
                         let reading_progress = prepared.reading_progress;
-                        let mut article = prepared.article;
-                        article.summary.is_read = true;
+                        let article = prepared.article;
+                        let mark_read =
+                            this.preferences.mark_read_on_open && !article.summary.is_read;
                         let should_auto_extract = this.preferences.auto_extract_full_text
                             && article.extracted_html.is_none()
                             && article.url.is_some();
@@ -237,13 +222,9 @@ impl ReaderWindow {
                             });
                             this.restore_reading_progress(id, reading_progress, cx);
                         }
-                        let (reply, _) = oneshot::channel();
-                        services.send(Command::Mark {
-                            id,
-                            field: MarkField::Read,
-                            value: true,
-                            reply,
-                        });
+                        if mark_read {
+                            this.mark_on_open(id, cx);
+                        }
                         if should_auto_extract {
                             this.extract(id, false, cx);
                         }
@@ -408,6 +389,24 @@ impl ReaderWindow {
         value: bool,
         cx: &mut Context<Self>,
     ) {
+        let retain_opened_row =
+            field == MarkField::Read && value && self.list.read(cx).selected_article == Some(id);
+        self.mark_article(id, field, value, retain_opened_row, cx);
+    }
+
+    fn mark_on_open(&mut self, id: i64, cx: &mut Context<Self>) {
+        // Keep the opened row available for sequential navigation in unread mode.
+        self.mark_article(id, MarkField::Read, true, true, cx);
+    }
+
+    fn mark_article(
+        &mut self,
+        id: i64,
+        field: MarkField,
+        value: bool,
+        retain_opened_row: bool,
+        cx: &mut Context<Self>,
+    ) {
         let current = self
             .read_article_reader(cx, |reader| {
                 reader
@@ -430,12 +429,13 @@ impl ReaderWindow {
         let mark_revision = self.next_mark_revision;
         self.mark_revisions.insert((id, field), mark_revision);
         let scope = self.list.read(cx).scope.clone();
-        let remove_from_scope = matches!(
-            (&scope, field, value),
-            (Scope::Unread, MarkField::Read, true)
-                | (Scope::Starred, MarkField::Starred, false)
-                | (Scope::Later, MarkField::Later, false)
-        );
+        let remove_from_scope = !retain_opened_row
+            && ((scope.is_unread() && field == MarkField::Read && value)
+                || matches!(
+                    (&scope, field, value),
+                    (Scope::Starred, MarkField::Starred, false)
+                        | (Scope::Later, MarkField::Later, false)
+                ));
         self.update_article_reader(cx, |reader| {
             if let Some(article) = &mut reader.article {
                 if article.summary.id == id {
@@ -534,6 +534,8 @@ impl ReaderWindow {
                 if this.mark_revisions.get(&(id, field)) == Some(&mark_revision) {
                     this.mark_revisions.remove(&(id, field));
                 }
+                // Selection may have moved while the mark was being saved.
+                this.hide_read_articles(cx);
                 cx.notify();
             });
         })

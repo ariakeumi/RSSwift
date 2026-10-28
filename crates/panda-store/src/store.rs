@@ -360,6 +360,8 @@ impl Store {
             Scope::Later => ("a.read_later=1", ScopeBind::None),
             Scope::Feed(id) => ("a.feed_id=?", ScopeBind::FeedId(id)),
             Scope::Folder(name) => ("f.folder=?", ScopeBind::Folder(name)),
+            Scope::UnreadFeed(id) => ("a.feed_id=? AND a.is_read=0", ScopeBind::FeedId(id)),
+            Scope::UnreadFolder(name) => ("f.folder=? AND a.is_read=0", ScopeBind::Folder(name)),
         };
         let search_query = fts_query(search);
         let limit = limit.max(1);

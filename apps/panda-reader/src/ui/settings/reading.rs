@@ -20,49 +20,6 @@ impl Settings {
         cx: &mut Context<ReaderWindow>,
     ) -> impl IntoElement {
         let collapsed = owner.preferences.sidebar_collapsed;
-        let modifier = if cfg!(target_os = "macos") {
-            "⌘"
-        } else {
-            "Ctrl"
-        };
-        let mut shortcut_rows = vec![
-            (format!("{modifier}+K"), "Command Palette"),
-            (format!("{modifier}+N"), "Add feed"),
-            (format!("{modifier}+,"), "Open Settings"),
-            (format!("{modifier}+F"), "Focus search"),
-            (format!("{modifier}+R"), "Refresh feeds"),
-            (format!("Shift+{modifier}+R"), "Re-fetch current article"),
-            (format!("{modifier}+B"), "Toggle sidebar"),
-            (format!("{modifier}+["), "Previous article"),
-            (format!("{modifier}+]"), "Next article"),
-            (format!("{modifier}+/"), "Keyboard shortcuts"),
-        ];
-        if cfg!(target_os = "macos") {
-            shortcut_rows.insert(0, ("⌘+Q".into(), "Quit"));
-        }
-        if owner.preferences.vim_navigation {
-            shortcut_rows.extend(
-                [
-                    ("j", "Next article"),
-                    ("k", "Previous article"),
-                    ("Shift+J", "Next unread"),
-                    ("Shift+K", "Previous unread"),
-                    ("u", "Toggle read"),
-                    ("s", "Toggle star"),
-                    ("l", "Toggle Read Later"),
-                    ("r", "Refresh feeds"),
-                    ("o", "Open original"),
-                    ("Shift+X", "Mark all as read"),
-                ]
-                .into_iter()
-                .map(|(keys, label)| (keys.into(), label)),
-            );
-        }
-        let shortcuts = shortcut_rows
-            .into_iter()
-            .fold(v_flex().gap_1().pt_2(), |list, (keys, label)| {
-                list.child(self.keyboard_shortcut_row(owner, &keys, label, cx))
-            });
         v_flex()
             .child(self.settings_heading(owner, "Reading"))
             .child(div().pb_2().font_semibold().child(owner.t("Typography")))
@@ -121,6 +78,23 @@ impl Settings {
                             .accessibility_label(owner.t("Remember reading position"))
                             .on_change(cx.listener(|this, checked, _, cx| {
                                 this.preferences.remember_reading_position = *checked;
+                                this.save_preferences();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .py_3()
+                    .child(div().text_sm().child(owner.t("Mark as read when opening an article")))
+                    .child(
+                        Switch::new("settings-mark-read-on-open")
+                            .checked(owner.preferences.mark_read_on_open)
+                            .accessibility_label(owner.t("Mark as read when opening an article"))
+                            .on_change(cx.listener(|this, checked, _, cx| {
+                                this.preferences.mark_read_on_open = *checked;
                                 this.save_preferences();
                                 cx.notify();
                             })),
@@ -187,39 +161,6 @@ impl Settings {
                             })),
                     ),
             )
-            .child(div().my_5().border_t_1().border_color(cx.theme().border))
-            .child(div().pb_2().font_semibold().child(owner.t("Keyboard")))
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .py_3()
-                    .child(
-                        v_flex()
-                            .gap_1()
-                            .child(div().text_sm().child(owner.t("Vim navigation")))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(owner.t(
-                                        "Use j/k, s, u, l and other single keys when not typing.",
-                                    )),
-                            ),
-                    )
-                    .child(
-                        Switch::new("settings-vim-nav")
-                            .checked(owner.preferences.vim_navigation)
-                            .accessibility_label(owner.t("Vim navigation"))
-                            .on_change(cx.listener(|this, checked, _, cx| {
-                                this.preferences.vim_navigation = *checked;
-                                this.save_preferences();
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(shortcuts)
-            .child(div().my_5().border_t_1().border_color(cx.theme().border))
             .child(div().pb_2().font_semibold().child(owner.t("Sharing")))
             .child(
                 div()
@@ -289,36 +230,6 @@ impl Settings {
                                 cx.notify();
                             })),
                     ),
-            )
-    }
-
-    pub(in crate::ui) fn keyboard_shortcut_row(
-        &self,
-        owner: &ReaderWindow,
-        keys: &str,
-        label: &'static str,
-        cx: &Context<ReaderWindow>,
-    ) -> impl IntoElement {
-        h_flex()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .py_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(owner.t(label)),
-            )
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(cx.theme().muted)
-                    .text_xs()
-                    .font_semibold()
-                    .child(keys.to_owned()),
             )
     }
 

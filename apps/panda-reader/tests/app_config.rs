@@ -93,3 +93,20 @@ fn migration_preserves_explicit_source_and_existing_provider_settings() {
         "current-token"
     );
 }
+
+#[test]
+fn mark_read_on_open_defaults_on_for_new_and_existing_profiles_and_persists_off() {
+    assert!(Preferences::default().mark_read_on_open);
+    let legacy: Preferences = serde_json::from_str(r#"{"theme":"reeder"}"#).unwrap();
+    assert!(legacy.mark_read_on_open);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preferences.json");
+    let mut preferences = legacy;
+    preferences.mark_read_on_open = false;
+    preferences.save(&path).unwrap();
+    assert!(!Preferences::load(&path).mark_read_on_open);
+    preferences.mark_read_on_open = true;
+    preferences.save(&path).unwrap();
+    assert!(Preferences::load(&path).mark_read_on_open);
+}

@@ -23,6 +23,7 @@ const PREFERENCE_FIELDS: &[&str] = &[
     "folder_order",
     "folder_icons",
     "vim_navigation",
+    "keyboard_shortcuts",
     "translation_layout",
     "share_template",
     "check_for_updates",

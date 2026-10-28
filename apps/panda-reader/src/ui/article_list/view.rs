@@ -15,7 +15,10 @@ use panda_core::Scope;
 use super::state::ArticleList;
 
 impl Render for ArticleList {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if cfg!(target_os = "macos") {
+            return self.render_macos(window, cx).into_any_element();
+        }
         let list_entity = cx.entity().downgrade();
         let menu_emit = super::super::context_menus::pane_menu_emitter(list_entity.clone());
         let language = self.language;
@@ -24,8 +27,8 @@ impl Render for ArticleList {
             Scope::Unread => i18n::text(language, "Unread").to_string(),
             Scope::Starred => i18n::text(language, "Starred").to_string(),
             Scope::Later => i18n::text(language, "Read Later").to_string(),
-            Scope::Folder(name) => name.clone(),
-            Scope::Feed(id) => self
+            Scope::Folder(name) | Scope::UnreadFolder(name) => name.clone(),
+            Scope::Feed(id) | Scope::UnreadFeed(id) => self
                 .feed_titles
                 .get(id)
                 .cloned()
@@ -118,6 +121,9 @@ impl Render for ArticleList {
         } else {
             let scroll = self.scroll.clone();
             let can_load_more = self.has_more;
+            let list_font = crate::ui::components::article_list_font(&self.font_family);
+            let font_size = self.font_size.clamp(12., 24.);
+            let scale = font_size / 15.;
             list = list.child(
                 div()
                     .relative()
@@ -158,7 +164,8 @@ impl Render for ArticleList {
                                         let list_entity_for_article = list_entity.clone();
                                         v_flex()
                                             .id(("article-row", id as u64))
-                                            .h(px(80.))
+                                            .font(list_font.clone())
+                                            .h(px(80. * scale))
                                             .w_full()
                                             .gap_1()
                                             .px_4()
@@ -215,7 +222,8 @@ impl Render for ArticleList {
                                                         div()
                                                             .flex_1()
                                                             .min_w_0()
-                                                            .text_sm()
+                                                            .text_size(px(14. * scale))
+                                                            .line_height(px(20. * scale))
                                                             .font_semibold()
                                                             .text_color(if article.is_read {
                                                                 cx.theme().foreground.opacity(0.78)
@@ -233,7 +241,7 @@ impl Render for ArticleList {
                                                 h_flex()
                                                     .justify_between()
                                                     .gap_2()
-                                                    .text_xs()
+                                                    .text_size(px(12. * scale))
                                                     .text_color(cx.theme().muted_foreground)
                                                     .child(
                                                         div()
@@ -256,11 +264,11 @@ impl Render for ArticleList {
                     .child(Scrollbar::vertical(&scroll)),
             );
         }
-        list
+        list.into_any_element()
     }
 }
 
-fn display_title(article: &panda_core::ArticleSummary, target: &str) -> String {
+pub(super) fn display_title(article: &panda_core::ArticleSummary, target: &str) -> String {
     let hash = panda_translate::title_source_hash(&article.title);
     if article.auto_translated_title_lang.as_deref() == Some(target)
         && article.auto_translated_title_source_hash.as_deref() == Some(hash.as_str())

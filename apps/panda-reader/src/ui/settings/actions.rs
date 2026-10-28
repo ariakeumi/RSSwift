@@ -12,7 +12,8 @@ use panda_translate::TranslatorConfig;
 use tokio::sync::oneshot;
 
 use super::selectors::{
-    ArticleNetworkModeOption, LanguageOption, LogRetentionOption, TranslatorProvider,
+    ArticleListFontOption, ArticleNetworkModeOption, LanguageOption, LogRetentionOption,
+    TranslatorProvider,
 };
 
 #[derive(Clone, Copy)]
@@ -153,7 +154,7 @@ impl ReaderWindow {
             Ok(()) => {
                 self.update_status = UpdateStatus::NextLaunch(update.clone());
                 self.set_flash(
-                    self.t("Update will install next time you start Panda Reader."),
+                    self.t("Update will install next time you start Reader."),
                     cx,
                 );
                 cx.notify();
@@ -187,6 +188,13 @@ impl ReaderWindow {
 
     pub(in crate::ui) fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.preferences = Preferences::default();
+        crate::ui::commands::keymap::rebind_keys(&self.preferences, cx);
+        #[cfg(target_os = "macos")]
+        {
+            self.native_menu_state = None;
+        }
+        self.settings.recording_shortcut = None;
+        self.settings.shortcut_error = None;
         self.services.set_detailed_sync_logging(false);
         self.services
             .set_article_fetch_network(ArticleFetchNetwork {
@@ -199,6 +207,11 @@ impl ReaderWindow {
         self.settings.library_source = self.preferences.library_source;
         self.translator_config = TranslatorConfig::default();
         self.settings.pending_reset_settings = false;
+        self.settings
+            .article_list_font_select
+            .update(cx, |select, cx| {
+                select.set_selected_index(Some(IndexPath::new(0)), window, cx);
+            });
 
         self.settings.language_select.update(cx, |select, cx| {
             select.set_selected_index(
@@ -439,6 +452,17 @@ impl ReaderWindow {
             .added_feeds_search_input
             .update(cx, |input, cx| {
                 input.set_placeholder(i18n::text(language, "Search added feeds"), window, cx)
+            });
+        let font_options = ArticleListFontOption::all(language, cx);
+        let font_index = font_options
+            .iter()
+            .position(|option| option.family == self.preferences.article_list_font_family)
+            .unwrap_or(0);
+        self.settings
+            .article_list_font_select
+            .update(cx, |select, cx| {
+                select.set_items(SearchableVec::new(font_options), window, cx);
+                select.set_selected_index(Some(IndexPath::new(font_index)), window, cx);
             });
         let language_index = IndexPath::new(language.index());
         self.settings.language_select.update(cx, |select, cx| {

@@ -38,6 +38,9 @@ After installing the Windows per-user setup, macOS app, or Linux AppImage, Panda
 
 ## Development
 
+Use Rust 1.98 or newer. x86/x86_64 builds also need NASM in `PATH` for
+the AVIF decoder; packaged applications do not need a system AVIF library.
+
 Run the app locally with:
 
 ```bash

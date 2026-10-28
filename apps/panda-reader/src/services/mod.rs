@@ -1,6 +1,7 @@
 //! Application operations backed by the store and provider crates.
 //! The worker transports requests; feature modules execute them.
 
+pub(crate) mod article_images;
 mod articles;
 mod command;
 mod connections;

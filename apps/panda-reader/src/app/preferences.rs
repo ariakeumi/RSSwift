@@ -12,7 +12,11 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-pub const DEFAULT_THEME_ID: &str = "bamboo";
+pub const DEFAULT_THEME_ID: &str = if cfg!(target_os = "macos") {
+    "reeder"
+} else {
+    "bamboo"
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -145,12 +149,17 @@ pub struct Preferences {
     /// Show the panda app icon in the custom title bar.
     pub show_app_icon: bool,
     pub ui_font_size: f32,
+    /// Empty uses the interface font; otherwise an installed font family name.
+    pub article_list_font_family: String,
+    pub article_list_font_size: f32,
     /// Font family used by article titles and body text.
     pub reader_font_family: ReaderFontFamily,
     pub reader_font_size: f32,
     pub reader_line_height: f32,
     pub reader_content_width: f32,
     pub reader_paragraph_spacing: f32,
+    /// Mark an article as read when it is opened in the reader.
+    pub mark_read_on_open: bool,
     pub remember_reading_position: bool,
     pub language: Language,
     /// Target language for article body translation (independent of UI language).
@@ -172,6 +181,8 @@ pub struct Preferences {
     pub folder_icons: BTreeMap<String, String>,
     /// Single-letter navigation when not typing in an input.
     pub vim_navigation: bool,
+    /// Shortcut overrides by stable action ID. An empty value disables the shortcut.
+    pub keyboard_shortcuts: BTreeMap<String, String>,
     /// How to present a finished translation in the reader.
     pub translation_layout: TranslationLayout,
     /// Text copied by the article share action. `{title}`, `{url}`, and `\\n` are expanded.
@@ -200,15 +211,26 @@ impl Default for Preferences {
             sidebar_collapsed: false,
             show_app_icon: false,
             ui_font_size: 15.,
-            reader_font_family: ReaderFontFamily::Serif,
+            article_list_font_family: String::new(),
+            article_list_font_size: 15.,
+            reader_font_family: if cfg!(target_os = "macos") {
+                ReaderFontFamily::Sans
+            } else {
+                ReaderFontFamily::Serif
+            },
             reader_font_size: 19.,
             reader_line_height: 1.65,
-            reader_content_width: 680.,
+            reader_content_width: if cfg!(target_os = "macos") {
+                800.
+            } else {
+                680.
+            },
             reader_paragraph_spacing: 1.35,
+            mark_read_on_open: true,
             remember_reading_position: true,
             language: Language::English,
             translation_language: Language::ZhCn,
-            paragraph_indent: true,
+            paragraph_indent: !cfg!(target_os = "macos"),
             auto_translate_titles: false,
             only_translate_future_titles: true,
             auto_extract_full_text: true,
@@ -218,6 +240,7 @@ impl Default for Preferences {
             folder_order: Vec::new(),
             folder_icons: BTreeMap::new(),
             vim_navigation: false,
+            keyboard_shortcuts: BTreeMap::new(),
             translation_layout: TranslationLayout::Immersive,
             share_template: "{title}\\n{url}".into(),
             last_refresh_at: None,

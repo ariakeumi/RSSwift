@@ -37,8 +37,10 @@ impl Store {
             Scope::All | Scope::Unread => ("1=1", ScopeBind::None),
             Scope::Starred => ("a.is_starred=1", ScopeBind::None),
             Scope::Later => ("a.read_later=1", ScopeBind::None),
-            Scope::Feed(id) => ("a.feed_id=?", ScopeBind::FeedId(id)),
-            Scope::Folder(name) => ("f.folder=?", ScopeBind::Folder(name)),
+            Scope::Feed(id) | Scope::UnreadFeed(id) => ("a.feed_id=?", ScopeBind::FeedId(id)),
+            Scope::Folder(name) | Scope::UnreadFolder(name) => {
+                ("f.folder=?", ScopeBind::Folder(name))
+            }
         };
         let search_query = fts_query(search);
         let search_filter = if search_query.is_empty() {

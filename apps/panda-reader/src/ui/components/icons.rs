@@ -20,6 +20,8 @@ pub(in crate::ui) enum BundledIcon {
     Bookmark,
     BookmarkCheck,
     Share,
+    Circle,
+    CircleFill,
 }
 
 pub(in crate::ui) static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
@@ -52,5 +54,11 @@ pub(in crate::ui) fn bundled_icon(icon: BundledIcon) -> Icon {
         BundledIcon::Bookmark => Icon::new(IconName::Bookmark),
         BundledIcon::BookmarkCheck => Icon::new(IconName::BookmarkCheck),
         BundledIcon::Share => Icon::new(IconName::Share),
+        BundledIcon::Circle => {
+            Icon::default().data(include_bytes!("../../../assets/icons/circle.svg"))
+        }
+        BundledIcon::CircleFill => {
+            Icon::default().data(include_bytes!("../../../assets/icons/circle-fill.svg"))
+        }
     }
 }

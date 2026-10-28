@@ -16,8 +16,8 @@ use panda_translate::TranslatorConfig;
 use std::{path::PathBuf, sync::Arc};
 
 use super::selectors::{
-    ArticleNetworkModeOption, BackupModeOption, BackupTargetOption, LanguageOption,
-    LogRetentionOption, SettingsPage, TranslatorProvider,
+    ArticleListFontOption, ArticleNetworkModeOption, BackupModeOption, BackupTargetOption,
+    LanguageOption, LogRetentionOption, SettingsPage, TranslatorProvider,
 };
 
 pub(in crate::ui) struct Settings {
@@ -28,6 +28,8 @@ pub(in crate::ui) struct Settings {
     pub(in crate::ui) provider_secret_input: Entity<InputState>,
     pub(in crate::ui) added_feeds_search_input: Entity<InputState>,
     pub(in crate::ui) share_template_input: Entity<InputState>,
+    pub(in crate::ui) article_list_font_select:
+        Entity<SelectState<SearchableVec<ArticleListFontOption>>>,
     pub(in crate::ui) language_select: Entity<SelectState<SearchableVec<LanguageOption>>>,
     pub(in crate::ui) backup_mode_select: Entity<SelectState<SearchableVec<BackupModeOption>>>,
     pub(in crate::ui) backup_target_select: Entity<SelectState<SearchableVec<BackupTargetOption>>>,
@@ -73,6 +75,8 @@ pub(in crate::ui) struct Settings {
     pub(in crate::ui) open: bool,
     pub(in crate::ui) page: SettingsPage,
     pub(in crate::ui) pending_reset_settings: bool,
+    pub(in crate::ui) recording_shortcut: Option<String>,
+    pub(in crate::ui) shortcut_error: Option<String>,
     pub(in crate::ui) theme_picker_open: bool,
     pub(in crate::ui) advanced_network_settings_open: bool,
     pub(in crate::ui) backup_full_mode: bool,
@@ -108,6 +112,8 @@ pub(in crate::ui) struct Settings {
 
 impl Settings {
     pub(in crate::ui) fn select_page(&mut self, page: SettingsPage) {
+        self.recording_shortcut = None;
+        self.shortcut_error = None;
         self.page = page;
         self.settings_scroll = ScrollHandle::default();
     }
@@ -305,6 +311,20 @@ impl Settings {
         let share_template_input = cx.new(|cx| {
             InputState::new(window, cx).default_value(preferences.share_template.as_str())
         });
+        let font_options = ArticleListFontOption::all(preferences.language, cx);
+        let font_index = font_options
+            .iter()
+            .position(|option| option.family == preferences.article_list_font_family)
+            .unwrap_or(0);
+        let article_list_font_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(font_options),
+                Some(IndexPath::new(font_index)),
+                window,
+                cx,
+            )
+            .searchable(true)
+        });
         let language_index = IndexPath::new(preferences.language.index());
         let language_select = cx.new(|cx| {
             SelectState::new(
@@ -495,6 +515,17 @@ impl Settings {
             },
         ));
         _subscriptions.push(cx.subscribe_in(
+            &article_list_font_select,
+            window,
+            |this, _, event, _, cx| {
+                if let SelectEvent::Confirm(Some(family)) = event {
+                    this.preferences.article_list_font_family = family.clone();
+                    this.save_preferences();
+                    cx.notify();
+                }
+            },
+        ));
+        _subscriptions.push(cx.subscribe_in(
             &language_select,
             window,
             |this, _, event, window, cx| {
@@ -652,6 +683,7 @@ impl Settings {
             provider_secret_input,
             added_feeds_search_input,
             share_template_input,
+            article_list_font_select,
             language_select,
             backup_mode_select,
             backup_target_select,
@@ -695,6 +727,8 @@ impl Settings {
             open: false,
             page: SettingsPage::General,
             pending_reset_settings: false,
+            recording_shortcut: None,
+            shortcut_error: None,
             theme_picker_open: false,
             advanced_network_settings_open: false,
             backup_full_mode: false,

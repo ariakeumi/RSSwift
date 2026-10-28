@@ -11,14 +11,14 @@
 
 [Setup]
 AppId={{B7E2C4A1-9F38-4D6E-A1C5-8E2F0D47B9C3}
-AppName=Panda Reader
+AppName=Reader
 AppVersion={#AppVersion}
 VersionInfoVersion={#VersionInfoVersion}
 AppPublisher=Panda Reader contributors
 AppPublisherURL=https://github.com/yuhangch/panda-reader
 AppSupportURL=https://github.com/yuhangch/panda-reader/issues
 AppUpdatesURL=https://github.com/yuhangch/panda-reader/releases
-DefaultDirName={autopf}\Panda Reader
+DefaultDirName={autopf}\Reader
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -49,8 +49,8 @@ Source: "{#StageDir}\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignorev
 Source: "{#StageDir}\THIRD_PARTY_ASSET_LICENSES\*"; DestDir: "{app}\THIRD_PARTY_ASSET_LICENSES"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Panda Reader"; Filename: "{app}\panda-reader.exe"
-Name: "{autodesktop}\Panda Reader"; Filename: "{app}\panda-reader.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Reader"; Filename: "{app}\panda-reader.exe"
+Name: "{autodesktop}\Reader"; Filename: "{app}\panda-reader.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\panda-reader.exe"; Description: "{cm:LaunchProgram,Panda Reader}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\panda-reader.exe"; Description: "{cm:LaunchProgram,Reader}"; Flags: nowait postinstall skipifsilent

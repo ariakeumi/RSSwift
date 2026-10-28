@@ -7,6 +7,7 @@ use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
+    select::Select,
     switch::Switch,
     v_flex,
 };
@@ -83,6 +84,63 @@ impl Settings {
                     .child(owner.t("Adjust text and controls in the sidebar, list and settings.")),
             )
             .child(self.font_size_controls(owner, cx))
+            .child(div().my_7().border_t_1().border_color(cx.theme().border))
+            .child(div().pb_2().font_semibold().child(owner.t("Article list")))
+            .child(div().pb_2().text_sm().child(owner.t("List font")))
+            .child(
+                div().w(px(300.)).max_w_full().child(
+                    Select::new(&self.article_list_font_select)
+                        .small()
+                        .placeholder(owner.t("List font")),
+                ),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_3()
+                    .pt_4()
+                    .child(div().text_sm().child(owner.t("List text size")))
+                    .child(
+                        Button::new("list-font-smaller")
+                            .small()
+                            .secondary()
+                            .icon(IconName::Minus)
+                            .tooltip(owner.t("Smaller"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.preferences.article_list_font_size =
+                                    (this.preferences.article_list_font_size - 1.).clamp(12., 24.);
+                                this.save_preferences();
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().w(px(62.)).text_center().text_sm().child(format!(
+                        "{} px",
+                        owner.preferences.article_list_font_size as u32
+                    )))
+                    .child(
+                        Button::new("list-font-larger")
+                            .small()
+                            .secondary()
+                            .icon(IconName::Plus)
+                            .tooltip(owner.t("Larger"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.preferences.article_list_font_size =
+                                    (this.preferences.article_list_font_size + 1.).clamp(12., 24.);
+                                this.save_preferences();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .pt_4()
+                    .text_sm()
+                    .font(crate::ui::components::article_list_font(
+                        &owner.preferences.article_list_font_family,
+                    ))
+                    .text_size(px(owner.preferences.article_list_font_size.clamp(12., 24.)))
+                    .child(owner.t("Article list font preview")),
+            )
             .child(div().my_7().border_t_1().border_color(cx.theme().border))
             .child(div().pb_2().font_semibold().child(owner.t("Branding")))
             .child(

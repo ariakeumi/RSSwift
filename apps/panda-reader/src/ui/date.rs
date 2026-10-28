@@ -17,7 +17,14 @@ pub(crate) fn format_published_at(value: &str, language: Language, full: bool) -
         (Language::German, true) => ("%d.%m.%Y %H:%M", "%d.%m.%Y"),
     };
     if let Ok(date_time) = DateTime::parse_from_rfc3339(value) {
-        return Some(date_time.format(date_time_format).to_string());
+        return Some(if cfg!(target_os = "macos") {
+            date_time
+                .with_timezone(&chrono::Local)
+                .format(date_time_format)
+                .to_string()
+        } else {
+            date_time.format(date_time_format).to_string()
+        });
     }
 
     for format in [

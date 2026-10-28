@@ -564,7 +564,7 @@ mod tests {
         assert!(svg.contains("font-weight=\"900\""));
         let logo_at = svg
             .find("<image x=\"120\" y=\"118\"")
-            .expect("Panda Reader logo should be in the header");
+            .expect("Reader logo should be in the header");
         let brand_at = svg.find("PANDA READER · BAMBOO LEAF").unwrap();
         assert!(logo_at < brand_at);
         assert!(!svg.contains("id=\"feed-icon\""));

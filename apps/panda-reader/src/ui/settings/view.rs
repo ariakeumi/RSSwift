@@ -1,3 +1,4 @@
+use crate::ui::chrome::{SETTINGS_SIDEBAR_WIDTH, settings_sidebar_color};
 use crate::ui::components::{BundledIcon, bundled_icon, sidebar_font};
 use crate::ui::window::ReaderWindow;
 use gpui_kit::base::StyledExt as _;
@@ -23,6 +24,7 @@ impl Settings {
                 .render_appearance_settings(owner, cx)
                 .into_any_element(),
             SettingsPage::Reading => self.render_reading_settings(owner, cx).into_any_element(),
+            SettingsPage::Keyboard => self.render_keyboard_settings(owner, cx).into_any_element(),
             SettingsPage::Translation => self
                 .render_translation_settings(owner, cx)
                 .into_any_element(),
@@ -35,6 +37,7 @@ impl Settings {
             SettingsPage::Developer => "settings-scroll-developer",
             SettingsPage::Appearance => "settings-scroll-appearance",
             SettingsPage::Reading => "settings-scroll-reading",
+            SettingsPage::Keyboard => "settings-scroll-keyboard",
             SettingsPage::Translation => "settings-scroll-translation",
             SettingsPage::Plugins => "settings-scroll-plugins",
             SettingsPage::Backup => "settings-scroll-backup",
@@ -51,46 +54,62 @@ impl Settings {
             .bg(cx.theme().background)
             .child(
                 v_flex()
-                    .w(px(220.))
+                    .w(px(if cfg!(target_os = "macos") {
+                        SETTINGS_SIDEBAR_WIDTH
+                    } else {
+                        220.
+                    }))
+                    .flex_shrink_0()
                     .h_full()
                     .font(sidebar_font())
-                    .bg(cx.theme().sidebar)
+                    .bg(if cfg!(target_os = "macos") {
+                        settings_sidebar_color()
+                    } else {
+                        cx.theme().sidebar
+                    })
+                    .when(cfg!(target_os = "macos"), |sidebar| {
+                        sidebar.text_color(rgb(0xe6e7e7)).pt_4()
+                    })
                     .border_r_1()
                     .border_color(cx.theme().sidebar_border)
-                    .child(
-                        h_flex()
-                            .id("settings-back")
-                            .items_center()
-                            .gap_2()
-                            .mx_3()
-                            .mt_3()
-                            .mb_5()
-                            .px_3()
-                            .py_2()
-                            .rounded(cx.theme().radius)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(cx.theme().sidebar_accent))
-                            .child(IconName::ArrowLeft)
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .child(owner.t("Back to Reader")),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.settings.open = false;
-                                this.settings.theme_picker_open = false;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .px_5()
-                            .pb_2()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(owner.t("SETTINGS")),
-                    )
+                    .when(!cfg!(target_os = "macos"), |sidebar| {
+                        sidebar.child(
+                            h_flex()
+                                .id("settings-back")
+                                .items_center()
+                                .gap_2()
+                                .mx_3()
+                                .mt_3()
+                                .mb_5()
+                                .px_3()
+                                .py_2()
+                                .rounded(cx.theme().radius)
+                                .cursor_pointer()
+                                .hover(|style| style.bg(cx.theme().sidebar_accent))
+                                .child(IconName::ArrowLeft)
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .child(owner.t("Back to Reader")),
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.settings.open = false;
+                                    this.settings.theme_picker_open = false;
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .when(!cfg!(target_os = "macos"), |sidebar| {
+                        sidebar.child(
+                            div()
+                                .px_5()
+                                .pb_2()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(owner.t("SETTINGS")),
+                        )
+                    })
                     .child(
                         v_flex()
                             .gap_0p5()
@@ -109,6 +128,14 @@ impl Settings {
                                 "Reading",
                                 Icon::new(IconName::BookOpen),
                                 SettingsPage::Reading,
+                                cx,
+                            ))
+                            .child(self.settings_nav_row(
+                                owner,
+                                "settings-keyboard",
+                                "Keyboard shortcuts",
+                                Icon::new(IconName::Settings),
+                                SettingsPage::Keyboard,
                                 cx,
                             ))
                             .child(self.settings_nav_row(
@@ -166,8 +193,12 @@ impl Settings {
                             .px_5()
                             .py_4()
                             .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("Panda Reader · {build_label}")),
+                            .text_color(if cfg!(target_os = "macos") {
+                                rgb(0xa8abad).into()
+                            } else {
+                                cx.theme().muted_foreground
+                            })
+                            .child(format!("Reader · {build_label}")),
                     ),
             )
             .child(
@@ -228,14 +259,38 @@ impl Settings {
             .py_1()
             .rounded(cx.theme().radius)
             .cursor_pointer()
-            .bg(if selected {
+            .when(cfg!(target_os = "macos"), |row| {
+                row.h(px(46.)).gap_3().px_3()
+            })
+            .bg(if cfg!(target_os = "macos") {
+                if selected {
+                    rgb(0x606567).into()
+                } else {
+                    settings_sidebar_color()
+                }
+            } else if selected {
                 cx.theme().sidebar_accent
             } else {
                 cx.theme().sidebar
             })
-            .hover(|style| style.bg(cx.theme().sidebar_accent))
-            .child(icon.small())
-            .child(div().text_sm().child(owner.t(label)))
+            .hover(|style| {
+                style.bg(if cfg!(target_os = "macos") {
+                    rgb(0x5b6062).into()
+                } else {
+                    cx.theme().sidebar_accent
+                })
+            })
+            .child(if cfg!(target_os = "macos") {
+                icon.size(px(24.))
+            } else {
+                icon.small()
+            })
+            .child(
+                div()
+                    .text_size(px(if cfg!(target_os = "macos") { 15. } else { 13. }))
+                    .when(cfg!(target_os = "macos"), |label| label.font_semibold())
+                    .child(owner.t(label)),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.settings.select_page(page);
                 this.settings.theme_picker_open = false;
@@ -251,6 +306,13 @@ impl Settings {
         owner: &ReaderWindow,
         title: &'static str,
     ) -> impl IntoElement {
-        div().pb_5().text_xl().font_semibold().child(owner.t(title))
+        div()
+            .when(cfg!(target_os = "macos"), |heading| {
+                heading.h_0().overflow_hidden()
+            })
+            .when(!cfg!(target_os = "macos"), |heading| heading.pb_5())
+            .text_xl()
+            .font_semibold()
+            .child(owner.t(title))
     }
 }

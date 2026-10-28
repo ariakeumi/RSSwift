@@ -113,7 +113,7 @@ impl ReaderWindow {
             Scope::Unread => self.t("Unread"),
             Scope::Starred => self.t("Starred"),
             Scope::Later => self.t("Read Later"),
-            Scope::Feed(id) => self
+            Scope::Feed(id) | Scope::UnreadFeed(id) => self
                 .sidebar
                 .read(cx)
                 .feeds
@@ -121,7 +121,7 @@ impl ReaderWindow {
                 .find(|feed| feed.id == *id)
                 .map(|feed| feed.title.as_str())
                 .unwrap_or_else(|| self.t("Feed")),
-            Scope::Folder(name) => name.as_str(),
+            Scope::Folder(name) | Scope::UnreadFolder(name) => name.as_str(),
         };
         format!(
             "{} · {}",
@@ -221,12 +221,22 @@ impl Render for StatusBar {
         };
         h_flex()
             .w_full()
-            .h(px(24.))
+            .h(px(
+                if cfg!(target_os = "macos") && presentation.message.is_empty() {
+                    0.
+                } else {
+                    24.
+                },
+            ))
+            .overflow_hidden()
             .flex_shrink_0()
             .items_center()
             .gap_3()
             .px_3()
-            .border_t_1()
+            .when(
+                !cfg!(target_os = "macos") || !presentation.message.is_empty(),
+                |bar| bar.border_t_1(),
+            )
             .border_color(cx.theme().border)
             .bg(cx.theme().title_bar)
             .text_xs()

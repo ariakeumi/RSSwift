@@ -230,9 +230,41 @@ pub(in crate::ui) enum SettingsPage {
     General,
     Appearance,
     Reading,
+    Keyboard,
     Translation,
     Plugins,
     Backup,
     Developer,
     About,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::ui) struct ArticleListFontOption {
+    pub(in crate::ui) family: String,
+    language: Language,
+}
+
+impl ArticleListFontOption {
+    pub(in crate::ui) fn all(language: Language, cx: &App) -> Vec<Self> {
+        std::iter::once(String::new())
+            .chain(cx.text_system().all_font_names())
+            .map(|family| Self { family, language })
+            .collect()
+    }
+}
+
+impl SearchableListItem for ArticleListFontOption {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        if self.family.is_empty() {
+            i18n::text(self.language, "System default").into()
+        } else {
+            self.family.clone().into()
+        }
+    }
+
+    fn value(&self) -> &String {
+        &self.family
+    }
 }

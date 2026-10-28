@@ -6,6 +6,7 @@ mod appearance;
 mod backup;
 mod developer;
 mod general;
+mod keyboard;
 mod plugins;
 mod reading;
 mod selectors;

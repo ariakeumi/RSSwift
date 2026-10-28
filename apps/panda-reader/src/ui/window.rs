@@ -1,8 +1,9 @@
 use super::commands::keymap::{
     AddFeed, FocusSearch, ForceRefreshArticle, LoadMoreArticles, NextArticle, OpenSettings,
-    PreviousArticle, RefreshFeeds, ShowKeyboardShortcuts, TogglePalette, ToggleSidebar,
-    VimMarkAllRead, VimNextArticle, VimNextUnread, VimOpenOriginal, VimPreviousArticle,
-    VimPreviousUnread, VimRefresh, VimShowHelp, VimToggleLater, VimToggleRead, VimToggleStar,
+    PreviousArticle, RefreshFeeds, SelectSubscription, ShowKeyboardShortcuts, TogglePalette,
+    ToggleSidebar, VimMarkAllRead, VimNextArticle, VimNextUnread, VimOpenOriginal,
+    VimPreviousArticle, VimPreviousUnread, VimRefresh, VimShowHelp, VimToggleLater, VimToggleRead,
+    VimToggleStar,
 };
 use super::{
     article_list::ArticleList,
@@ -37,6 +38,8 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub struct ReaderWindow {
+    #[cfg(target_os = "macos")]
+    pub(in crate::ui) native_menu_state: Option<super::menus::MenuState>,
     pub(in crate::ui) services: AppServices,
     pub(in crate::ui) focus_handle: FocusHandle,
     pub(in crate::ui) preferences: Preferences,
@@ -107,7 +110,14 @@ impl ReaderWindow {
         data_dir: PathBuf,
     ) -> Self {
         let sidebar = cx.new(|_| Sidebar::new(data_dir.join("feed-icons"), preferences.language));
-        let list = cx.new(|cx| ArticleList::new(window, cx, preferences.language));
+        let list = cx.new(|cx| {
+            ArticleList::new(
+                window,
+                cx,
+                preferences.language,
+                data_dir.join("feed-icons"),
+            )
+        });
         let reader = cx.new(|_| ArticleView::new(preferences.clone(), translator_config.clone()));
         let settings = Settings::new(
             window,
@@ -126,6 +136,8 @@ impl ReaderWindow {
             .map(UpdateStatus::Failed)
             .unwrap_or(UpdateStatus::Idle);
         let mut view = Self {
+            #[cfg(target_os = "macos")]
+            native_menu_state: None,
             services,
             focus_handle: cx.focus_handle(),
             preferences,
@@ -151,6 +163,31 @@ impl ReaderWindow {
             mark_revisions: HashMap::new(),
             next_mark_revision: 0,
         };
+        #[cfg(target_os = "macos")]
+        view.pane_subscriptions
+            .push(cx.observe_window_bounds(window, |_, _, cx| cx.notify()));
+        let recording_window = window.window_handle();
+        let weak = cx.entity().downgrade();
+        view.pane_subscriptions
+            .push(cx.intercept_keystrokes(move |event, window, cx| {
+                if window.window_handle() == recording_window {
+                    let _ = weak.update(cx, |this, cx| {
+                        if this.settings.open
+                            && !this.palette.open
+                            && this.settings.recording_shortcut.is_none()
+                            && event.keystroke.unparse() == "escape"
+                        {
+                            this.settings.open = false;
+                            this.settings.theme_picker_open = false;
+                            this.focus_handle.focus(window, cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        } else {
+                            this.capture_shortcut(&event.keystroke, cx);
+                        }
+                    });
+                }
+            }));
         let sidebar_events = cx.subscribe(&view.sidebar, |this, _, event, cx| match event {
             super::sidebar::SidebarEvent::SelectScope(scope) => {
                 this.select_scope(scope.clone(), cx)
@@ -163,25 +200,43 @@ impl ReaderWindow {
                 super::context_menus::handle_pane_menu_event(this, event, window, cx);
             });
         view.pane_subscriptions.push(sidebar_menu_events);
-        let list_events = cx.subscribe(&view.list, |this, _, event, cx| match event {
-            super::article_list::ArticleListEvent::SearchChanged => {
-                let revision = this.list.read(cx).search_revision;
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(200))
-                        .await;
-                    let _ = this.update(cx, |this, cx| {
-                        if revision == this.list.read(cx).search_revision {
-                            this.load_snapshot(cx);
-                        }
-                    });
-                })
-                .detach();
-            }
-            super::article_list::ArticleListEvent::SelectArticle(id) => this.open_article(*id, cx),
-            super::article_list::ArticleListEvent::MarkAllRead => this.mark_all_read(cx),
-            super::article_list::ArticleListEvent::LoadMoreArticles => this.load_more_articles(cx),
-        });
+        let list_events =
+            cx.subscribe_in(
+                &view.list,
+                window,
+                |this, _, event, window, cx| match event {
+                    super::article_list::ArticleListEvent::SearchChanged => {
+                        let revision = this.list.read(cx).search_revision;
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(200))
+                                .await;
+                            let _ = this.update(cx, |this, cx| {
+                                if revision == this.list.read(cx).search_revision {
+                                    this.load_snapshot(cx);
+                                }
+                            });
+                        })
+                        .detach();
+                    }
+                    super::article_list::ArticleListEvent::SelectArticle(id) => {
+                        this.focus_handle.focus(window, cx);
+                        this.open_article(*id, cx);
+                    }
+                    super::article_list::ArticleListEvent::SearchClosed => {
+                        this.focus_handle.focus(window, cx);
+                        cx.notify();
+                    }
+                    super::article_list::ArticleListEvent::MarkAllRead => this.mark_all_read(cx),
+                    super::article_list::ArticleListEvent::SelectScope(scope) => {
+                        this.select_scope(scope.clone(), cx)
+                    }
+                    super::article_list::ArticleListEvent::ToggleSidebar => this.toggle_sidebar(cx),
+                    super::article_list::ArticleListEvent::LoadMoreArticles => {
+                        this.load_more_articles(cx)
+                    }
+                },
+            );
         view.pane_subscriptions.push(list_events);
         let list_menu_events = cx.subscribe_in(&view.list, window, |this, _, event, window, cx| {
             super::context_menus::handle_pane_menu_event(this, event, window, cx);
@@ -201,6 +256,11 @@ impl ReaderWindow {
                 field,
                 value,
             } => this.mark(*article_id, *field, *value, cx),
+            super::article_view::ArticleViewEvent::NextArticle => this.move_article(1, false, cx),
+            super::article_view::ArticleViewEvent::CloseArticle => {
+                let scope = this.list.read(cx).scope.clone();
+                this.select_scope(scope, cx);
+            }
             super::article_view::ArticleViewEvent::ToggleHideImages => this.toggle_hide_images(cx),
             super::article_view::ArticleViewEvent::ExtractFullText(article_id) => {
                 this.extract(*article_id, true, cx)
@@ -297,6 +357,8 @@ impl ReaderWindow {
 impl Render for ReaderWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_status_bar(cx);
+        #[cfg(target_os = "macos")]
+        self.sync_native_menus(window, cx);
         window.set_rem_size(px(self.preferences.ui_font_size));
         let reader_presentation_matches = self
             .reader
@@ -317,6 +379,7 @@ impl Render for ReaderWindow {
         let sidebar_folder_order = self.preferences.folder_order.clone();
         let sidebar_collapsed_folders = self.preferences.collapsed_folders.clone();
         let sidebar_folder_icons = self.preferences.folder_icons.clone();
+        let sidebar_last_refresh = self.preferences.last_refresh_at.clone();
         let sidebar_presentation_changed = {
             let sidebar = self.sidebar.read(cx);
             sidebar.selected_scope != sidebar_scope
@@ -325,6 +388,7 @@ impl Render for ReaderWindow {
                 || sidebar.folder_order != sidebar_folder_order
                 || sidebar.collapsed_folders != sidebar_collapsed_folders
                 || sidebar.folder_icons != sidebar_folder_icons
+                || sidebar.last_refresh_at != sidebar_last_refresh
         };
         if sidebar_presentation_changed {
             self.sidebar.update(cx, |sidebar, sidebar_cx| {
@@ -334,9 +398,26 @@ impl Render for ReaderWindow {
                 sidebar.folder_order = sidebar_folder_order;
                 sidebar.collapsed_folders = sidebar_collapsed_folders;
                 sidebar.folder_icons = sidebar_folder_icons;
+                sidebar.last_refresh_at = sidebar_last_refresh;
                 sidebar_cx.notify();
             });
         }
+        let mac_layout = crate::app::window_chrome::mac_column_layout(
+            window.viewport_size().width.as_f32(),
+            self.preferences.sidebar_collapsed,
+        );
+        let sidebar_collapsed = if cfg!(target_os = "macos") {
+            mac_layout.sidebar_collapsed
+        } else {
+            self.preferences.sidebar_collapsed
+        };
+        let column_width = if cfg!(target_os = "macos") {
+            mac_layout.list_width
+        } else {
+            340.
+        };
+        let sidebar_available = !cfg!(target_os = "macos") || mac_layout.sidebar_available;
+        let fullscreen = window.is_fullscreen();
         let body = if self.settings.open {
             self.settings.render_settings(self, cx).into_any_element()
         } else {
@@ -349,31 +430,69 @@ impl Render for ReaderWindow {
                 let list = self.list.read(cx);
                 list.language != self.preferences.language
                     || list.target_language != target_language
+                    || list.font_family != self.preferences.article_list_font_family
+                    || list.font_size != self.preferences.article_list_font_size
+                    || list.sidebar_collapsed != sidebar_collapsed
+                    || list.column_width != column_width
+                    || list.sidebar_available != sidebar_available
+                    || list.window_fullscreen != fullscreen
             };
             if list_presentation_changed {
                 self.update_article_list(cx, |list, _| {
                     list.language = self.preferences.language;
                     list.target_language = target_language;
+                    list.font_family = self.preferences.article_list_font_family.clone();
+                    list.font_size = self.preferences.article_list_font_size;
+                    list.sidebar_collapsed = sidebar_collapsed;
+                    list.column_width = column_width;
+                    list.sidebar_available = sidebar_available;
+                    list.window_fullscreen = fullscreen;
                 });
             }
             h_flex()
                 .size_full()
                 .items_stretch()
-                .when(!self.preferences.sidebar_collapsed, |view| {
-                    view.child(self.sidebar.clone())
+                .when(!sidebar_collapsed, |view| {
+                    if cfg!(target_os = "macos") {
+                        view.child(self.render_macos_sidebar(cx))
+                    } else {
+                        view.child(self.sidebar.clone())
+                    }
                 })
                 .child(self.list.clone())
                 .child(self.reader.clone())
                 .into_any_element()
         };
-        div()
+        let view = div()
             .size_full()
             .relative()
             .track_focus(&self.focus_handle)
             .key_context("Reader")
-            .bg(cx.theme().background)
+            // The list, reader, and settings own their opaque surfaces. Leave
+            // the macOS sidebar clear for the native window backdrop.
+            .when(!cfg!(target_os = "macos"), |view| {
+                view.bg(cx.theme().background)
+            })
             .text_color(cx.theme().foreground)
             .font(app_ui_font())
+            .on_action(cx.listener(
+                |this, action: &super::commands::keymap::RunCommand, window, cx| {
+                    if matches!(
+                        action.0,
+                        CommandKind::GoAll
+                            | CommandKind::GoUnread
+                            | CommandKind::GoStarred
+                            | CommandKind::GoLater
+                    ) {
+                        this.settings.open = false;
+                        if this.palette.open {
+                            this.close_palette(window, cx);
+                        }
+                        this.focus_handle.focus(window, cx);
+                    }
+                    this.handle_chord(action.0, window, cx);
+                },
+            ))
             .on_action(cx.listener(|this, _: &TogglePalette, window, cx| {
                 this.toggle_palette(window, cx);
             }))
@@ -395,6 +514,11 @@ impl Render for ReaderWindow {
             .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
                 this.handle_chord(CommandKind::ToggleSidebar, window, cx);
             }))
+            .on_action(
+                cx.listener(|this, action: &SelectSubscription, window, cx| {
+                    this.select_subscription(action.0, window, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &NextArticle, window, cx| {
                 this.handle_chord(CommandKind::NextArticle, window, cx);
             }))
@@ -443,9 +567,14 @@ impl Render for ReaderWindow {
             .child(
                 v_flex()
                     .size_full()
-                    .child(self.render_title_bar(window, cx))
-                    .child(div().flex_1().min_h_0().child(body))
-                    .child(self.status_view.clone()),
+                    .when(!cfg!(target_os = "macos") || self.settings.open, |view| {
+                        if cfg!(target_os = "macos") {
+                            view.child(self.render_macos_settings_title_bar(window, cx))
+                        } else {
+                            view.child(self.render_title_bar(window, cx))
+                        }
+                    })
+                    .child(div().flex_1().min_h_0().child(body)),
             )
             .when(self.palette.open, |view| {
                 view.child(self.palette.render_palette(self, cx))
@@ -462,7 +591,10 @@ impl Render for ReaderWindow {
             .when_some(
                 self.reader.read(cx).image_viewer_url.clone(),
                 |view, url| view.child(self.render_image_viewer(url, cx)),
-            )
+            );
+        #[cfg(target_os = "macos")]
+        let view = self.native_menu_handlers(view, cx);
+        view
     }
 }
 
@@ -474,6 +606,9 @@ impl Focusable for ReaderWindow {
 
 impl ReaderWindow {
     fn render_image_viewer(&self, url: String, cx: &mut Context<Self>) -> impl IntoElement {
+        let image = self
+            .reader
+            .update(cx, |reader, cx| reader.load_article_image(&url, cx));
         div()
             .absolute()
             .inset_0()
@@ -498,7 +633,9 @@ impl ReaderWindow {
                     .max_h_full()
                     .p_5()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(img(url).max_w(px(1400.)).max_h(px(1000.)).max_w_full())
+                    .when_some(image, |view, image| {
+                        view.child(img(image).max_w(px(1400.)).max_h(px(1000.)).max_w_full())
+                    })
                     .child(
                         Button::new("close-image-viewer")
                             .absolute()
@@ -538,7 +675,7 @@ impl ReaderWindow {
             .child(
                 h_flex()
                     .h_full()
-                    .w(px(228.))
+                    .w(px(super::chrome::SIDEBAR_WIDTH))
                     .pl(if cfg!(target_os = "macos") {
                         px(0.)
                     } else {
@@ -570,7 +707,7 @@ impl ReaderWindow {
                             .pl_2()
                             .text_sm()
                             .font_semibold()
-                            .child("Panda Reader")
+                            .child("Reader")
                             .window_control_area(WindowControlArea::Drag)
                             .on_mouse_down(MouseButton::Left, |_, window, _| {
                                 window.start_window_move();

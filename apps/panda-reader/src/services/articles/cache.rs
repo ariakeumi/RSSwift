@@ -111,7 +111,7 @@ impl RenderCache {
         // TextView's HTML reader does not treat <pre> as a code block. Convert
         // the sanitized body off the UI thread so fenced code keeps its
         // whitespace, monospace styling, and block layout.
-        let markdown_source = preserve_figure_boundaries(&html);
+        let markdown_source = preserve_figure_boundaries(&normalize_emphasis_whitespace(&html));
         let markdown = quick_html2md::html_to_markdown(&markdown_source);
         let (markdown, image_urls) = process_markdown_images(markdown);
         let markdown = wrap_translation_markdown(&markdown);
@@ -257,6 +257,86 @@ fn preserve_figure_boundaries(html: &str) -> String {
         .replace("</figure>", "\n\n</figure>\n\n")
         .replace("<figcaption", "\n\n<figcaption")
         .replace("</figcaption>", "</figcaption>\n\n")
+}
+
+/// CommonMark cannot open/close emphasis next to whitespace inside its markers.
+/// HTML allows it, so move edge whitespace outside emphasis before conversion.
+fn normalize_emphasis_whitespace(html: &str) -> String {
+    use scraper::{ElementRef, Html, Node, Selector, node::Text};
+
+    let mut document = Html::parse_fragment(html);
+    let selector = Selector::parse("strong, b, em, i").unwrap();
+    let elements = document
+        .select(&selector)
+        .map(|node| node.id())
+        .collect::<Vec<_>>();
+    let mut changed = false;
+    let edge_text = |element: ElementRef<'_>, leading: bool| {
+        let mut node = *element;
+        loop {
+            node = if leading {
+                node.first_child()?
+            } else {
+                node.last_child()?
+            };
+            match node.value() {
+                Node::Text(_) => return Some(node.id()),
+                Node::Element(element)
+                    if matches!(element.name(), "strong" | "b" | "em" | "i" | "span" | "a") => {}
+                _ => return None,
+            }
+        }
+    };
+    // Inner elements first: whitespace moved out of nested emphasis can then
+    // be moved outside its enclosing emphasis too.
+    for id in elements.into_iter().rev() {
+        for leading in [true, false] {
+            let element = ElementRef::wrap(document.tree.get(id).unwrap()).unwrap();
+            let Some(text_id) = edge_text(element, leading) else {
+                continue;
+            };
+            let text = document
+                .tree
+                .get(text_id)
+                .unwrap()
+                .value()
+                .as_text()
+                .unwrap();
+            let trimmed = if leading {
+                text.trim_start()
+            } else {
+                text.trim_end()
+            };
+            if trimmed.len() == text.len() {
+                continue;
+            }
+            let whitespace = if leading {
+                &text[..text.len() - trimmed.len()]
+            } else {
+                &text[trimmed.len()..]
+            }
+            .to_owned();
+            let replacement = Node::Text(Text {
+                text: trimmed.into(),
+            });
+            changed = true;
+            *document.tree.get_mut(text_id).unwrap().value() = replacement;
+            let whitespace = Node::Text(Text {
+                text: whitespace.into(),
+            });
+            let mut element = document.tree.get_mut(id).unwrap();
+            if leading {
+                element.insert_before(whitespace);
+            } else {
+                element.insert_after(whitespace);
+            }
+        }
+    }
+    if changed {
+        document.root_element().inner_html()
+    } else {
+        html.to_owned()
+    }
 }
 
 /// Turn Markdown image nodes into reader image blocks before translation
@@ -611,6 +691,52 @@ mod tests {
         assert!(prepared.markdown.contains("```"));
         assert!(prepared.markdown.contains("    println!(\"hello\");"));
         assert!(prepared.markdown.contains("fn main() {\n"));
+    }
+
+    #[test]
+    fn prepared_markdown_renders_bold_with_html_edge_whitespace() {
+        let mut article = test_article();
+        article.canonical.as_mut().unwrap().html = panda_core::CanonicalHtml::new(
+            "<p><strong> 有人向黑客分享漏洞：</strong></p>\
+             <p>普通文字 <b> 加粗内容 </b> 后续内容</p>\
+             <p><strong><em> 嵌套强调 </em></strong></p>\
+             <p><strong><span>\u{a0}选择题：\u{a0}</span></strong></p>\
+             <pre><code>  ** literal **  </code></pre>",
+        );
+        for paragraph_indent in [false, true] {
+            let prepared = BodyCache::prepare(
+                &article,
+                RenderOptions {
+                    show_translation: false,
+                    translation_layout: TranslationLayout::Immersive,
+                    hide_images: false,
+                    paragraph_indent,
+                },
+            )
+            .unwrap();
+            let tree =
+                markdown::to_mdast(&prepared.markdown, &markdown::ParseOptions::gfm()).unwrap();
+            fn collect_bold(node: &markdown::mdast::Node, bold: &mut Vec<String>) {
+                if let markdown::mdast::Node::Strong(_) = node {
+                    bold.push(node.to_string());
+                }
+                if let Some(children) = node.children() {
+                    for child in children {
+                        collect_bold(child, bold);
+                    }
+                }
+            }
+            let mut bold = Vec::new();
+            collect_bold(&tree, &mut bold);
+            assert_eq!(
+                bold,
+                ["有人向黑客分享漏洞：", "加粗内容", "嵌套强调", "选择题："],
+                "{}",
+                prepared.markdown
+            );
+            assert!(prepared.markdown.contains("  ** literal **"));
+            assert!(prepared.markdown.contains("后续内容"));
+        }
     }
 
     #[test]
