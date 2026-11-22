@@ -15,6 +15,8 @@ fn feed(id: i64, folder: Option<&str>, unread: i64) -> Feed {
         unread,
         last_error: None,
         auto_translate_titles: false,
+        auto_extract_full_text: None,
+        auto_translate: false,
     }
 }
 

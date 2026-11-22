@@ -88,18 +88,8 @@ impl ArticleView {
                     "Star"
                 },
             );
-            let later_label = i18n::text(
-                language,
-                if summary.read_later {
-                    "Remove from Read Later"
-                } else {
-                    "Read Later"
-                },
-            );
             let next_starred = !summary.is_starred;
-            let next_later = !summary.read_later;
             let starred = summary.is_starred;
-            let read_later = summary.read_later;
             let mut toolbar = h_flex()
                 .items_center()
                 .gap_1()
@@ -204,61 +194,6 @@ impl ArticleView {
                                         article_id: id,
                                         field: MarkField::Starred,
                                         value: next_starred,
-                                    });
-                                });
-                            }
-                        }),
-                )
-                .child(
-                    Button::new("toggle-hide-images")
-                        .small()
-                        .when(cfg!(target_os = "macos"), |button| {
-                            button.with_size(gpui_kit::component::Size::Medium)
-                        })
-                        .ghost()
-                        .icon(bundled_icon(if self.preferences.hide_images {
-                            BundledIcon::ImageOff
-                        } else {
-                            BundledIcon::Image
-                        }))
-                        .tooltip(i18n::text(
-                            language,
-                            if self.preferences.hide_images {
-                                "Show images"
-                            } else {
-                                "Hide images"
-                            },
-                        ))
-                        .on_click({
-                            let reader_entity = reader_entity.clone();
-                            move |_, _, cx| {
-                                let _ = reader_entity.update(cx, |_, cx| {
-                                    cx.emit(ArticleViewEvent::ToggleHideImages);
-                                });
-                            }
-                        }),
-                )
-                .child(
-                    Button::new("toggle-later")
-                        .small()
-                        .when(cfg!(target_os = "macos"), |button| {
-                            button.with_size(gpui_kit::component::Size::Medium)
-                        })
-                        .ghost()
-                        .icon(bundled_icon(if read_later {
-                            BundledIcon::BookmarkCheck
-                        } else {
-                            BundledIcon::Bookmark
-                        }))
-                        .tooltip(later_label)
-                        .on_click({
-                            let reader_entity = reader_entity.clone();
-                            move |_, _, cx| {
-                                let _ = reader_entity.update(cx, |_, cx| {
-                                    cx.emit(ArticleViewEvent::Mark {
-                                        article_id: id,
-                                        field: MarkField::Later,
-                                        value: next_later,
                                     });
                                 });
                             }
@@ -584,10 +519,7 @@ impl ArticleView {
                             let image_target = context_reader
                                 .update(cx, |view, _| {
                                     view.context_menu_image.take().and_then(|url| {
-                                        view.article_image_cache
-                                            .get(&url)
-                                            .cloned()
-                                            .map(|image| (url, image))
+                                        view.article_image_cache.get(&url).map(|image| (url, image))
                                     })
                                 })
                                 .ok()
@@ -890,7 +822,7 @@ impl ArticleView {
                         .gap_3()
                         .items_center()
                         .when(!cfg!(target_os = "macos"), |view| {
-                            view.child(div().text_base().font_semibold().child("Reader"))
+                            view.child(div().text_base().font_semibold().child("Readers"))
                         })
                         .when(cfg!(target_os = "macos"), |view| {
                             view.child(
@@ -923,6 +855,9 @@ impl ArticleView {
 
 impl Render for ArticleView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.article_image_cache
+            .set_article(self.article.as_ref().map(|article| article.summary.id));
+        self.article_image_cache.release_retired(window, cx);
         if cfg!(target_os = "macos") {
             self.elastic_scroll
                 .animate(window, cx, self.article.is_some());

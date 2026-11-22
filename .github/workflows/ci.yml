@@ -75,4 +75,4 @@ jobs:
             libxi-dev libxtst-dev libxrandr-dev libxcursor-dev libxinerama-dev
 
       - name: Build application
-        run: cargo build --locked -p panda-reader --bin panda-reader --bin panda-reader-updater
+        run: cargo build --locked -p panda-reader --bin readers --bin panda-reader-updater

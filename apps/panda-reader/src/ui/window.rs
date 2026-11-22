@@ -39,6 +39,8 @@ use tokio::sync::mpsc::UnboundedSender;
 
 pub struct ReaderWindow {
     #[cfg(target_os = "macos")]
+    _native_window_chrome: Option<crate::app::macos::WindowChrome>,
+    #[cfg(target_os = "macos")]
     pub(in crate::ui) native_menu_state: Option<super::menus::MenuState>,
     pub(in crate::ui) services: AppServices,
     pub(in crate::ui) focus_handle: FocusHandle,
@@ -73,6 +75,9 @@ impl ReaderWindow {
     ) -> R {
         self.reader.update(cx, |reader, reader_cx| {
             let result = update(reader);
+            reader
+                .article_image_cache
+                .set_article(reader.article.as_ref().map(|article| article.summary.id));
             reader_cx.notify();
             result
         })
@@ -109,6 +114,8 @@ impl ReaderWindow {
         provider_settings: ProviderSettingsMap,
         data_dir: PathBuf,
     ) -> Self {
+        #[cfg(target_os = "macos")]
+        let native_window_chrome = crate::app::macos::configure_window(window);
         let sidebar = cx.new(|_| Sidebar::new(data_dir.join("feed-icons"), preferences.language));
         let list = cx.new(|cx| {
             ArticleList::new(
@@ -118,7 +125,8 @@ impl ReaderWindow {
                 data_dir.join("feed-icons"),
             )
         });
-        let reader = cx.new(|_| ArticleView::new(preferences.clone(), translator_config.clone()));
+        let reader =
+            cx.new(|cx| ArticleView::new(preferences.clone(), translator_config.clone(), cx));
         let settings = Settings::new(
             window,
             cx,
@@ -136,6 +144,8 @@ impl ReaderWindow {
             .map(UpdateStatus::Failed)
             .unwrap_or(UpdateStatus::Idle);
         let mut view = Self {
+            #[cfg(target_os = "macos")]
+            _native_window_chrome: native_window_chrome,
             #[cfg(target_os = "macos")]
             native_menu_state: None,
             services,
@@ -166,22 +176,24 @@ impl ReaderWindow {
         #[cfg(target_os = "macos")]
         view.pane_subscriptions
             .push(cx.observe_window_bounds(window, |_, _, cx| cx.notify()));
-        let recording_window = window.window_handle();
+        let reader_window = window.window_handle();
         let weak = cx.entity().downgrade();
         view.pane_subscriptions
             .push(cx.intercept_keystrokes(move |event, window, cx| {
-                if window.window_handle() == recording_window {
+                if window.window_handle() == reader_window {
                     let _ = weak.update(cx, |this, cx| {
-                        if this.settings.open
+                        let escape = event.keystroke.key == "escape"
+                            && !event.keystroke.modifiers.modified();
+                        if escape && this.reader.read(cx).image_viewer_url.is_some() {
+                            this.close_image_viewer(cx);
+                            cx.stop_propagation();
+                        } else if escape
+                            && this.settings.open
                             && !this.palette.open
                             && this.settings.recording_shortcut.is_none()
-                            && event.keystroke.unparse() == "escape"
                         {
-                            this.settings.open = false;
-                            this.settings.theme_picker_open = false;
-                            this.focus_handle.focus(window, cx);
+                            this.close_settings(window, cx);
                             cx.stop_propagation();
-                            cx.notify();
                         } else {
                             this.capture_shortcut(&event.keystroke, cx);
                         }
@@ -228,9 +240,6 @@ impl ReaderWindow {
                         cx.notify();
                     }
                     super::article_list::ArticleListEvent::MarkAllRead => this.mark_all_read(cx),
-                    super::article_list::ArticleListEvent::SelectScope(scope) => {
-                        this.select_scope(scope.clone(), cx)
-                    }
                     super::article_list::ArticleListEvent::ToggleSidebar => this.toggle_sidebar(cx),
                     super::article_list::ArticleListEvent::LoadMoreArticles => {
                         this.load_more_articles(cx)
@@ -250,44 +259,50 @@ impl ReaderWindow {
             }
         });
         view.pane_subscriptions.push(status_events);
-        let reader_events = cx.subscribe(&view.reader, |this, _, event, cx| match event {
-            super::article_view::ArticleViewEvent::Mark {
-                article_id,
-                field,
-                value,
-            } => this.mark(*article_id, *field, *value, cx),
-            super::article_view::ArticleViewEvent::NextArticle => this.move_article(1, false, cx),
-            super::article_view::ArticleViewEvent::CloseArticle => {
-                let scope = this.list.read(cx).scope.clone();
-                this.select_scope(scope, cx);
-            }
-            super::article_view::ArticleViewEvent::ToggleHideImages => this.toggle_hide_images(cx),
-            super::article_view::ArticleViewEvent::ExtractFullText(article_id) => {
-                this.extract(*article_id, true, cx)
-            }
-            super::article_view::ArticleViewEvent::ToggleTranslation(article_id) => {
-                this.toggle_or_translate(*article_id, cx)
-            }
-            super::article_view::ArticleViewEvent::ToggleTranslationLayout => {
-                this.toggle_translation_layout(cx)
-            }
-            super::article_view::ArticleViewEvent::ShareArticle => this.share_article(cx),
-            super::article_view::ArticleViewEvent::SelectFeed(feed_id) => {
-                this.select_scope_preserving_article(Scope::Feed(*feed_id), cx)
-            }
-            super::article_view::ArticleViewEvent::SaveReadingProgress => {
-                this.schedule_reading_progress_save(cx)
-            }
-            super::article_view::ArticleViewEvent::OpenImage(index) => {
-                this.update_article_reader(cx, |reader| {
-                    reader.image_viewer_url = reader.image_urls.get(*index).cloned();
-                });
-                cx.notify();
-            }
-            super::article_view::ArticleViewEvent::CopyImage(url) => {
-                this.copy_article_image(url.clone(), cx)
-            }
-        });
+        let reader_events =
+            cx.subscribe_in(
+                &view.reader,
+                window,
+                |this, _, event, window, cx| match event {
+                    super::article_view::ArticleViewEvent::Mark {
+                        article_id,
+                        field,
+                        value,
+                    } => this.mark(*article_id, *field, *value, cx),
+                    super::article_view::ArticleViewEvent::NextArticle => {
+                        this.navigate_article(1, false, window, cx)
+                    }
+                    super::article_view::ArticleViewEvent::CloseArticle => {
+                        let scope = this.list.read(cx).scope.clone();
+                        this.select_scope(scope, cx);
+                    }
+                    super::article_view::ArticleViewEvent::ExtractFullText(article_id) => {
+                        this.extract(*article_id, true, cx)
+                    }
+                    super::article_view::ArticleViewEvent::ToggleTranslation(article_id) => {
+                        this.toggle_or_translate(*article_id, cx)
+                    }
+                    super::article_view::ArticleViewEvent::ToggleTranslationLayout => {
+                        this.toggle_translation_layout(cx)
+                    }
+                    super::article_view::ArticleViewEvent::ShareArticle => this.share_article(cx),
+                    super::article_view::ArticleViewEvent::SelectFeed(feed_id) => {
+                        this.select_scope_preserving_article(Scope::Feed(*feed_id), cx)
+                    }
+                    super::article_view::ArticleViewEvent::SaveReadingProgress => {
+                        this.schedule_reading_progress_save(cx)
+                    }
+                    super::article_view::ArticleViewEvent::OpenImage(index) => {
+                        this.update_article_reader(cx, |reader| {
+                            reader.image_viewer_url = reader.image_urls.get(*index).cloned();
+                        });
+                        cx.notify();
+                    }
+                    super::article_view::ArticleViewEvent::CopyImage(url) => {
+                        this.copy_article_image(url.clone(), cx)
+                    }
+                },
+            );
         view.pane_subscriptions.push(reader_events);
         let reader_menu_events =
             cx.subscribe_in(&view.reader, window, |this, _, event, window, cx| {
@@ -605,6 +620,14 @@ impl Focusable for ReaderWindow {
 }
 
 impl ReaderWindow {
+    fn close_image_viewer(&self, cx: &mut Context<Self>) {
+        self.reader.update(cx, |reader, cx| {
+            reader.image_viewer_url = None;
+            cx.notify();
+        });
+        cx.notify();
+    }
+
     fn render_image_viewer(&self, url: String, cx: &mut Context<Self>) -> impl IntoElement {
         let image = self
             .reader
@@ -618,13 +641,7 @@ impl ReaderWindow {
             .bg(rgba(0x000000d8))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.reader.update(cx, |reader, cx| {
-                        reader.image_viewer_url = None;
-                        cx.notify();
-                    });
-                    cx.notify();
-                }),
+                cx.listener(|this, _, _, cx| this.close_image_viewer(cx)),
             )
             .child(
                 div()
@@ -645,13 +662,7 @@ impl ReaderWindow {
                             .secondary()
                             .icon(bundled_icon(BundledIcon::Close))
                             .tooltip(self.t("Close"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.reader.update(cx, |reader, cx| {
-                                    reader.image_viewer_url = None;
-                                    cx.notify();
-                                });
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.close_image_viewer(cx))),
                     ),
             )
     }
@@ -707,7 +718,7 @@ impl ReaderWindow {
                             .pl_2()
                             .text_sm()
                             .font_semibold()
-                            .child("Reader")
+                            .child("Readers")
                             .window_control_area(WindowControlArea::Drag)
                             .on_mouse_down(MouseButton::Left, |_, window, _| {
                                 window.start_window_move();
@@ -722,7 +733,7 @@ impl ReaderWindow {
                                 .tooltip(self.t("Add feed"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.settings.open = true;
-                                    this.settings.select_page(SettingsPage::General);
+                                    this.settings.select_page(SettingsPage::Subscriptions);
                                     this.settings
                                         .add_input
                                         .read(cx)

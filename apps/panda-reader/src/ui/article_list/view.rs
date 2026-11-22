@@ -16,6 +16,7 @@ use super::state::ArticleList;
 
 impl Render for ArticleList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.animate_navigation(window, cx);
         if cfg!(target_os = "macos") {
             return self.render_macos(window, cx).into_any_element();
         }
@@ -124,6 +125,9 @@ impl Render for ArticleList {
             let list_font = crate::ui::components::article_list_font(&self.font_family);
             let font_size = self.font_size.clamp(12., 24.);
             let scale = font_size / 15.;
+            let row_height = self.row_height();
+            let motion = self.row_motion.clone();
+            let now = std::time::Instant::now();
             list = list.child(
                 div()
                     .relative()
@@ -150,6 +154,7 @@ impl Render for ArticleList {
                                     .map(|index| {
                                         let article = &articles[index];
                                         let id = article.id;
+                                        let (offset, opacity) = motion.sample(id, now);
                                         let date = article
                                             .published_at
                                             .as_deref()
@@ -165,7 +170,10 @@ impl Render for ArticleList {
                                         v_flex()
                                             .id(("article-row", id as u64))
                                             .font(list_font.clone())
-                                            .h(px(80. * scale))
+                                            .h(px(row_height))
+                                            .relative()
+                                            .top(px(offset * row_height))
+                                            .opacity(opacity)
                                             .w_full()
                                             .gap_1()
                                             .px_4()

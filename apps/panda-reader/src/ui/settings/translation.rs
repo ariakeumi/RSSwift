@@ -59,7 +59,7 @@ impl Settings {
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(owner.t(
-                                        "Turn this on, then edit feeds in General to choose which titles to translate; original appears first.",
+                                        "Turn this on, then edit feeds in Subscriptions to choose which titles to translate; original appears first.",
                                     )),
                             ),
                     )

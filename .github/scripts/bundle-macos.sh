@@ -13,14 +13,14 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 VERSION="$(bash "$ROOT/.github/scripts/version.sh")"
 NAME="panda-reader-${VERSION}-macos-${ARCH}"
-APP="dist/Reader.app"
+APP="dist/Readers.app"
 
-rm -rf dist
+rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Third-Party-Asset-Licenses/fonts"
 
-cp "target/${TARGET}/release/panda-reader" "$APP/Contents/MacOS/panda-reader"
+cp "target/${TARGET}/release/readers" "$APP/Contents/MacOS/readers"
 cp "target/${TARGET}/release/panda-reader-updater" "$APP/Contents/MacOS/panda-reader-updater"
-chmod +x "$APP/Contents/MacOS/panda-reader"
+chmod +x "$APP/Contents/MacOS/readers"
 chmod +x "$APP/Contents/MacOS/panda-reader-updater"
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 cp README.md "$APP/Contents/Resources/README.md"
@@ -37,12 +37,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Reader</string>
-    <key>CFBundleDisplayName</key><string>Reader</string>
+    <key>CFBundleName</key><string>Readers</string>
+    <key>CFBundleDisplayName</key><string>Readers</string>
     <key>CFBundleIdentifier</key><string>li.baka.reader</string>
     <key>CFBundleVersion</key><string>${VERSION}</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-    <key>CFBundleExecutable</key><string>panda-reader</string>
+    <key>CFBundleExecutable</key><string>readers</string>
     <key>CFBundleIconFile</key><string>PandaReader</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>NSHighResolutionCapable</key><true/>
@@ -86,14 +86,14 @@ ditto -c -k --keepParent "$APP" "dist/${NAME}.zip"
 test -s "dist/${NAME}.zip"
 ZIP_CHECK="$(mktemp -d)"
 ditto -x -k "dist/${NAME}.zip" "$ZIP_CHECK"
-test -x "$ZIP_CHECK/Reader.app/Contents/MacOS/panda-reader"
-test -x "$ZIP_CHECK/Reader.app/Contents/MacOS/panda-reader-updater"
+test -x "$ZIP_CHECK/Readers.app/Contents/MacOS/readers"
+test -x "$ZIP_CHECK/Readers.app/Contents/MacOS/panda-reader-updater"
 rm -rf "$ZIP_CHECK"
 
 DMG_STAGE="$(mktemp -d)"
 cp -R "$APP" "$DMG_STAGE/"
 ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create -volname "Reader" -srcfolder "$DMG_STAGE" -ov -format UDZO "dist/${NAME}.dmg"
+hdiutil create -volname "Readers" -srcfolder "$DMG_STAGE" -ov -format UDZO "dist/${NAME}.dmg"
 rm -rf "$DMG_STAGE"
 test -s "dist/${NAME}.dmg"
 hdiutil verify "dist/${NAME}.dmg"

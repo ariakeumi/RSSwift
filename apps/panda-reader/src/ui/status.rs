@@ -165,7 +165,7 @@ impl Status {
             ),
             _ => (self.status.clone().unwrap_or_default(), false),
         };
-        let provider = if owner.sidebar.read(cx).is_refreshing || owner.settings.is_connecting {
+        let provider = if owner.settings.is_connecting {
             owner.t("Syncing…").to_owned()
         } else {
             owner
@@ -179,14 +179,20 @@ impl Status {
             .as_deref()
             .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
             .map(|value| value.with_timezone(&Local).format("%H:%M").to_string());
-        let right = last_refresh.map_or(provider.clone(), |time| {
-            let label = i18n::format(owner.preferences.language, "Last refresh: {}", time);
-            if provider.is_empty() {
-                label
-            } else {
-                format!("{provider} · {label}")
-            }
-        });
+        let right = owner
+            .sidebar
+            .read(cx)
+            .sync_status_label()
+            .unwrap_or_else(|| {
+                last_refresh.map_or(provider.clone(), |time| {
+                    let label = i18n::format(owner.preferences.language, "Last refresh: {}", time);
+                    if provider.is_empty() {
+                        label
+                    } else {
+                        format!("{provider} · {label}")
+                    }
+                })
+            });
         StatusBarPresentation {
             context: owner.status_context_label(cx),
             message,

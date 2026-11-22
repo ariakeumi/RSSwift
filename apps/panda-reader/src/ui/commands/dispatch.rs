@@ -16,10 +16,10 @@ impl ReaderWindow {
             CommandKind::TogglePalette => self.toggle_palette(window, cx),
             CommandKind::NextSubscription => self.cycle_subscription(false, window, cx),
             CommandKind::PreviousSubscription => self.cycle_subscription(true, window, cx),
-            CommandKind::NextArticle => self.move_article(1, false, cx),
-            CommandKind::PreviousArticle => self.move_article(-1, false, cx),
-            CommandKind::NextUnread => self.move_article(1, true, cx),
-            CommandKind::PreviousUnread => self.move_article(-1, true, cx),
+            CommandKind::NextArticle => self.navigate_article(1, false, window, cx),
+            CommandKind::PreviousArticle => self.navigate_article(-1, false, window, cx),
+            CommandKind::NextUnread => self.navigate_article(1, true, window, cx),
+            CommandKind::PreviousUnread => self.navigate_article(-1, true, window, cx),
             CommandKind::GoAll => self.select_scope(Scope::All, cx),
             CommandKind::GoUnread => self.select_scope(Scope::Unread, cx),
             CommandKind::GoStarred => self.select_scope(Scope::Starred, cx),
@@ -97,7 +97,7 @@ impl ReaderWindow {
             }
             CommandKind::AddFeed => {
                 self.settings.open = true;
-                self.settings.select_page(SettingsPage::General);
+                self.settings.select_page(SettingsPage::Subscriptions);
                 self.settings.theme_picker_open = false;
                 let _ = self
                     .settings
@@ -136,9 +136,12 @@ impl ReaderWindow {
             }
             CommandKind::FocusSearch => {
                 self.settings.open = false;
-                self.update_article_list(cx, |list, _| list.search_open = true);
-                let search_input = self.list.read(cx).search_input.clone();
-                let _ = search_input.read(cx).focus_handle(cx).focus(window, cx);
+                if cfg!(target_os = "macos") {
+                    self.update_article_list(cx, |list, cx| list.toggle_search(window, cx));
+                } else {
+                    let search_input = self.list.read(cx).search_input.clone();
+                    search_input.read(cx).focus_handle(cx).focus(window, cx);
+                }
                 cx.notify();
             }
             CommandKind::ShowKeyboardShortcuts => {

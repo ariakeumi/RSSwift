@@ -10,12 +10,14 @@ const ARTICLE_PAGE: i64 = 20;
 impl ReaderWindow {
     pub(in crate::ui) fn hide_read_articles(&self, cx: &mut Context<Self>) {
         self.update_article_list(cx, |list, _| {
-            super::visibility::hide_read_articles(
+            let before = list.articles.clone();
+            list.read_retention.hide_read_articles(
                 &mut list.articles,
                 &list.scope,
                 list.selected_article,
                 |id| self.mark_revisions.contains_key(&(id, MarkField::Read)),
             );
+            list.retarget_rows(&before);
         });
     }
 
@@ -37,6 +39,10 @@ impl ReaderWindow {
         self.update_article_list(cx, |list, _| {
             list.scope = scope.clone();
             list.selected_article = None;
+            list.navigation_history.clear();
+            list.read_retention.clear();
+            list.reset_navigation_motion();
+            list.page_cursor = None;
         });
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar.selected_scope = scope;
@@ -58,6 +64,10 @@ impl ReaderWindow {
         let scope = scope.with_unread_only(self.list.read(cx).scope.is_unread());
         self.update_article_list(cx, |list, _| {
             list.scope = scope.clone();
+            list.navigation_history.clear();
+            list.read_retention.clear();
+            list.reset_navigation_motion();
+            list.page_cursor = None;
             list.articles = Arc::new(Vec::new());
             list.has_more = false;
         });
@@ -85,7 +95,7 @@ impl ReaderWindow {
             list.snapshot_revision = list.snapshot_revision.wrapping_add(1);
             let revision = list.snapshot_revision;
             let after = if append {
-                list.articles.last().map(ArticleCursor::from_summary)
+                list.page_cursor.clone()
             } else {
                 None
             };
@@ -125,6 +135,12 @@ impl ReaderWindow {
                 match result {
                     Ok(snapshot) => {
                         let newly_loaded = snapshot.articles.clone();
+                        this.update_article_list(cx, |list, _| {
+                            if !append || !snapshot.articles.is_empty() {
+                                list.page_cursor =
+                                    snapshot.articles.last().map(ArticleCursor::from_summary);
+                            }
+                        });
                         if !append {
                             let feed_sites = snapshot
                                 .feeds
@@ -153,11 +169,24 @@ impl ReaderWindow {
                             this.sync_folder_order_from_feeds(cx);
                             this.ensure_favicons(cx);
                             this.update_article_list(cx, |list, _| {
-                                list.articles = Arc::new(snapshot.articles);
+                                list.replace_articles(snapshot.articles);
                             });
                         } else if !snapshot.articles.is_empty() {
                             this.update_article_list(cx, |list, _| {
-                                Arc::make_mut(&mut list.articles).extend(snapshot.articles);
+                                let before = list.articles.clone();
+                                let existing: std::collections::HashSet<_> =
+                                    list.articles.iter().map(|row| row.id).collect();
+                                Arc::make_mut(&mut list.articles).extend(
+                                    snapshot
+                                        .articles
+                                        .into_iter()
+                                        .filter(|row| !existing.contains(&row.id)),
+                                );
+                                Arc::make_mut(&mut list.articles).sort_by(|a, b| {
+                                    (b.published_at.as_deref().unwrap_or(""), b.id)
+                                        .cmp(&(a.published_at.as_deref().unwrap_or(""), a.id))
+                                });
+                                list.retarget_rows(&before);
                             });
                         }
                         let articles = this.update_article_list(cx, |list, _| {
@@ -399,39 +428,28 @@ impl ReaderWindow {
         if delta <= 0 {
             self.update_article_list(cx, |list, _| list.pending_navigation = None);
         }
-        // A newly selected subscription can still be loading its first page.
-        if delta > 0 && self.list.read(cx).is_loading && self.list.read(cx).articles.is_empty() {
-            self.update_article_list(cx, |list, _| {
-                list.pending_navigation = Some((delta, unread_only, 0));
-            });
-            return;
-        }
-        let next_id = {
-            let list = self.list.read(cx);
-            // Use the same order and unread flags as the displayed list.
-            super::navigation::article_to_open(
+        let next_id = self.update_article_list(cx, |list, _| {
+            list.navigation_history.article_to_open(
                 &list.articles,
                 &list.scope,
                 list.selected_article,
                 delta,
                 unread_only,
             )
-        };
+        });
         if let Some(id) = next_id {
-            // Choose the next row before opening prunes the previous read article.
+            // Choose the next row before opening prunes older retained read rows.
             self.open_article(id, cx);
-            if let Some(index) = self
-                .list
-                .read(cx)
-                .articles
-                .iter()
-                .position(|row| row.id == id)
-            {
-                self.list
-                    .read(cx)
-                    .scroll
-                    .scroll_to_item(index, ScrollStrategy::Center);
-            }
+            self.update_article_list(cx, |list, _| list.reveal_article(id));
+        } else if delta > 0
+            && self.list.read(cx).is_loading
+            && self.list.read(cx).articles.is_empty()
+        {
+            // Wait for a newly selected subscription only after checking the
+            // forward history, which remains usable during snapshot loading.
+            self.update_article_list(cx, |list, _| {
+                list.pending_navigation = Some((delta, unread_only, 0));
+            });
         } else if delta > 0 && self.can_load_more(cx) {
             self.update_article_list(cx, |list, _| {
                 list.pending_navigation = Some((delta, unread_only, list.articles.len()));

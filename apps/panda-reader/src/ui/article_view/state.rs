@@ -1,10 +1,10 @@
+use super::image_cache::ArticleImageCache;
 use crate::app::preferences::Preferences;
 use crate::request_epoch::RequestEpoch;
 use crate::ui::context_menus::PaneMenuEvent;
 use gpui_kit::*;
 use panda_core::{Article, MarkField, TranslationLayout};
 use panda_translate::TranslatorConfig;
-use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -16,7 +16,6 @@ pub(in crate::ui) enum ArticleViewEvent {
     },
     CloseArticle,
     NextArticle,
-    ToggleHideImages,
     ExtractFullText(i64),
     ToggleTranslation(i64),
     ToggleTranslationLayout,
@@ -54,16 +53,17 @@ pub(in crate::ui) struct ArticleView {
     pub(in crate::ui) show_loading_skeleton: bool,
     pub(in crate::ui) pending_context_image: Option<String>,
     pub(in crate::ui) context_menu_image: Option<String>,
-    pub(in crate::ui) article_image_cache: HashMap<String, Arc<gpui::Image>>,
-    pub(in crate::ui) article_image_cache_order: VecDeque<String>,
-    pub(in crate::ui) article_images_loading: HashSet<String>,
+    pub(in crate::ui) article_image_cache: ArticleImageCache,
 }
 
 impl ArticleView {
     pub(in crate::ui) fn new(
         preferences: Preferences,
         translator_config: TranslatorConfig,
+        cx: &mut Context<Self>,
     ) -> Self {
+        cx.on_release(|reader, cx| reader.article_image_cache.release_on_close(cx))
+            .detach();
         Self {
             preferences,
             translator_config,
@@ -88,9 +88,7 @@ impl ArticleView {
             show_loading_skeleton: false,
             pending_context_image: None,
             context_menu_image: None,
-            article_image_cache: HashMap::new(),
-            article_image_cache_order: VecDeque::new(),
-            article_images_loading: HashSet::new(),
+            article_image_cache: ArticleImageCache::default(),
         }
     }
 

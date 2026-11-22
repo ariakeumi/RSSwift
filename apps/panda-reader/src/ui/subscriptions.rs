@@ -1,11 +1,13 @@
-use crate::services::Command;
+use crate::services::{Command, SyncProgress};
 use crate::ui::i18n;
 use crate::ui::window::ReaderWindow;
 use gpui_kit::*;
 use panda_core::Scope;
 use panda_providers::{ProviderKind, ProviderSettings};
 use std::time::Duration;
-use tokio::sync::{oneshot, oneshot::error::TryRecvError};
+use tokio::sync::{oneshot, oneshot::error::TryRecvError, watch};
+
+mod removal;
 
 impl ReaderWindow {
     pub(in crate::ui) fn connect_provider(&mut self, cx: &mut Context<Self>) {
@@ -180,16 +182,38 @@ impl ReaderWindow {
     }
 
     pub(in crate::ui) fn refresh_with_force(&mut self, force: bool, cx: &mut Context<Self>) {
+        self.start_refresh(None, force, cx);
+    }
+
+    fn start_refresh(&mut self, feed_id: Option<i64>, force: bool, cx: &mut Context<Self>) {
         if self.sidebar.read(cx).is_refreshing {
             return;
         }
+        let workspace = self.settings.library_source.workspace().to_owned();
         let (reply, response) = oneshot::channel();
-        self.services.send(Command::Refresh { force, reply });
+        let (progress, mut updates) = watch::channel(SyncProgress::Starting);
+        let command = match feed_id {
+            Some(id) => Command::RefreshFeed {
+                id,
+                progress: Some(progress),
+                reply,
+            },
+            None => Command::Refresh {
+                force,
+                progress: Some(progress),
+                reply,
+            },
+        };
+        self.services.send(command);
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar.is_refreshing = true;
+            sidebar.sync_workspace = Some(workspace.clone());
+            sidebar.sync_progress = Some(SyncProgress::Starting);
+            sidebar.sync_failed = false;
             cx.notify();
         });
         self.set_busy(self.t("Syncing…"));
+        let status_token = self.status.token;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let mut response = response;
@@ -201,32 +225,62 @@ impl ReaderWindow {
                     }
                     Err(TryRecvError::Empty) => {}
                 }
-
-                let _ = this.update(cx, |this, cx| {
-                    let should_load = {
-                        let list = this.list.read(cx);
-                        list.articles.is_empty() && !list.is_loading
-                    };
-                    if should_load {
-                        this.load_snapshot(cx);
-                    }
-                });
+                let progress = updates.borrow_and_update().clone();
+                if this
+                    .update(cx, |this, cx| {
+                        let progress_changed = this.sidebar.update(cx, |sidebar, cx| {
+                            if sidebar.sync_progress.as_ref() != Some(&progress) {
+                                sidebar.sync_progress = Some(progress);
+                                cx.notify();
+                                return true;
+                            }
+                            false
+                        });
+                        if progress_changed {
+                            cx.notify();
+                        }
+                        if this.settings.library_source.workspace() != workspace {
+                            return;
+                        }
+                        let should_load = {
+                            let list = this.list.read(cx);
+                            list.articles.is_empty() && !list.is_loading
+                        };
+                        if should_load {
+                            this.load_snapshot(cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
                 cx.background_executor()
-                    .timer(Duration::from_millis(500))
+                    .timer(Duration::from_millis(250))
                     .await;
             };
             let _ = this.update(cx, |this, cx| {
                 this.sidebar.update(cx, |sidebar, cx| {
                     sidebar.is_refreshing = false;
+                    sidebar.sync_progress = None;
+                    sidebar.sync_failed = result.is_err();
                     cx.notify();
                 });
+                if this.settings.library_source.workspace() != workspace {
+                    if this.status.token == status_token {
+                        this.clear_status();
+                    }
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(count) => {
                         this.record_refresh_success();
-                        this.set_flash(
-                            i18n::format(this.preferences.language, "Synced {} articles", count),
-                            cx,
-                        );
+                        let message = if feed_id.is_some() {
+                            this.t("Feed refreshed").to_owned()
+                        } else {
+                            i18n::format(this.preferences.language, "Synced {} articles", count)
+                        };
+                        this.set_flash(message, cx);
                     }
                     Err(error) => this.set_error(error),
                 }
@@ -325,26 +379,7 @@ impl ReaderWindow {
 }
 impl ReaderWindow {
     pub(in crate::ui) fn refresh_one_feed(&mut self, id: i64, cx: &mut Context<Self>) {
-        let (reply, response) = oneshot::channel();
-        self.services.send(Command::RefreshFeed { id, reply });
-        self.set_busy(self.t("Refreshing feed…"));
-        cx.spawn(async move |this, cx| {
-            let result = response
-                .await
-                .unwrap_or_else(|_| Err("Background service stopped".to_string()));
-            let _ = this.update(cx, |this, cx| {
-                match result {
-                    Ok(_) => {
-                        this.record_refresh_success();
-                        this.set_flash(this.t("Feed refreshed"), cx);
-                        this.load_snapshot(cx);
-                    }
-                    Err(error) => this.set_error(error),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.start_refresh(Some(id), false, cx);
     }
 
     pub(in crate::ui) fn set_feed_auto_translate_titles(
@@ -376,6 +411,53 @@ impl ReaderWindow {
                     this.load_snapshot(cx);
                 }
                 Err(error) => this.set_error(error),
+            });
+        })
+        .detach();
+    }
+}
+
+impl ReaderWindow {
+    pub(in crate::ui) fn set_feed_reading_setting(
+        &mut self,
+        id: i64,
+        setting: panda_core::FeedReadingSetting,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let workspace = self.settings.library_source.workspace().to_owned();
+        let (reply, response) = oneshot::channel();
+        self.services.send(Command::SetFeedReadingSetting {
+            id,
+            setting,
+            enabled,
+            reply,
+        });
+        cx.spawn(async move |this, cx| {
+            let result = response
+                .await
+                .unwrap_or_else(|_| Err("Background service stopped".into()));
+            let _ = this.update(cx, |this, cx| {
+                if this.settings.library_source.workspace() != workspace {
+                    return;
+                }
+                match result {
+                    Ok(()) => this.sidebar.update(cx, |sidebar, cx| {
+                        if let Some(feed) = sidebar.feeds.iter_mut().find(|feed| feed.id == id) {
+                            match setting {
+                                panda_core::FeedReadingSetting::AutoExtractFullText => {
+                                    feed.auto_extract_full_text = Some(enabled)
+                                }
+                                panda_core::FeedReadingSetting::AutoTranslate => {
+                                    feed.auto_translate = enabled
+                                }
+                            }
+                        }
+                        cx.notify();
+                    }),
+                    Err(error) => this.set_error(error),
+                }
+                cx.notify();
             });
         })
         .detach();

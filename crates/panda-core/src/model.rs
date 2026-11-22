@@ -8,6 +8,15 @@ pub struct Feed {
     pub unread: i64,
     pub last_error: Option<String>,
     pub auto_translate_titles: bool,
+    /// None inherits the global full-text preference.
+    pub auto_extract_full_text: Option<bool>,
+    pub auto_translate: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum FeedReadingSetting {
+    AutoExtractFullText,
+    AutoTranslate,
 }
 
 #[derive(Clone, Debug)]

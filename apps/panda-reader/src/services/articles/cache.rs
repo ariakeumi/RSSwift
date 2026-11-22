@@ -740,6 +740,107 @@ mod tests {
     }
 
     #[test]
+    fn prepared_markdown_preserves_div_prose_and_adjacent_blocks() {
+        let mut article = test_article();
+        // Notion-style feed HTML uses divs for prose and separate list wrappers
+        // for each step. Losing the divs used to drop text and join block syntax.
+        article.canonical.as_mut().unwrap().html = panda_core::CanonicalHtml::new(
+            "<div><div></div><h3><span><div></div><span>背景</span></span></h3>\
+             <div>电脑存储空间不够了。</div><div>想在 NAS 上剪辑。</div>\
+             <div><b>随机读性能。</b> 剪辑需要随机读。</div>\
+             <table><tbody><tr><td><div>素材</div></td><td><div>码率</div></td></tr>\
+             <tr><td><div>4K ProRes</div></td><td><div>750 Mbps</div></td></tr></tbody></table>\
+             <div>表格后面的说明。</div><h3>搭建步骤</h3>\
+             <div>按顺序操作。</div><ol start=\"1\"><li>创建目录</li></ol>\
+             <ol start=\"2\"><li>新建 Production</li></ol>\
+             <ol start=\"3\"><li>设置缓存</li></ol>\
+             <blockquote><div>引用说明。</div></blockquote>\
+             <div>素材放 NAS，缓存留本机。</div></div>",
+        );
+        for paragraph_indent in [false, true] {
+            let prepared = BodyCache::prepare(
+                &article,
+                RenderOptions {
+                    show_translation: false,
+                    translation_layout: TranslationLayout::Immersive,
+                    hide_images: false,
+                    paragraph_indent,
+                },
+            )
+            .unwrap();
+            let tree =
+                markdown::to_mdast(&prepared.markdown, &markdown::ParseOptions::gfm()).unwrap();
+            let blocks = tree.children().unwrap();
+            use markdown::mdast::Node;
+            assert!(matches!(&blocks[0], Node::Heading(heading) if heading.depth == 3));
+            assert_eq!(blocks[0].to_string(), "背景");
+            for (index, text) in [
+                (1, "电脑存储空间不够了。"),
+                (2, "想在 NAS 上剪辑。"),
+                (3, "随机读性能。 剪辑需要随机读。"),
+                (5, "表格后面的说明。"),
+                (7, "按顺序操作。"),
+                (10, "素材放 NAS，缓存留本机。"),
+            ] {
+                assert!(
+                    matches!(&blocks[index], Node::Paragraph(_)),
+                    "{}",
+                    prepared.markdown
+                );
+                assert_eq!(blocks[index].to_string().trim(), text);
+            }
+            assert!(
+                matches!(&blocks[3], Node::Paragraph(p) if p.children.iter().any(|child| matches!(child, Node::Strong(_))))
+            );
+            assert!(matches!(&blocks[4], Node::Table(table) if table.children.len() == 2));
+            assert!(matches!(&blocks[6], Node::Heading(_)));
+            assert!(
+                matches!(&blocks[8], Node::List(list) if list.ordered && list.start == Some(1) && list.children.len() == 3)
+            );
+            assert!(matches!(&blocks[9], Node::Blockquote(_)));
+            assert_eq!(blocks[9].to_string().trim(), "引用说明。");
+        }
+    }
+
+    #[test]
+    fn prepared_markdown_preserves_bare_text_and_mixed_container_children() {
+        let mut article = test_article();
+        article.canonical.as_mut().unwrap().html = panda_core::CanonicalHtml::new(
+            "开头<b>加粗</b>与普通文字。<section><div>第一段<span>行内内容</span>。\
+             <div>嵌套段落。</div>后续<code>code</code>内容。</div>\
+             <p>现有段落。</p></section>结尾文字。",
+        );
+        let prepared = BodyCache::prepare(
+            &article,
+            RenderOptions {
+                show_translation: false,
+                translation_layout: TranslationLayout::Immersive,
+                hide_images: false,
+                paragraph_indent: false,
+            },
+        )
+        .unwrap();
+        let tree = markdown::to_mdast(&prepared.markdown, &markdown::ParseOptions::gfm()).unwrap();
+        let blocks = tree.children().unwrap();
+        assert_eq!(
+            blocks.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            [
+                "开头加粗与普通文字。",
+                "第一段行内内容。",
+                "嵌套段落。",
+                "后续code内容。",
+                "现有段落。",
+                "结尾文字。",
+            ],
+        );
+        assert!(
+            blocks
+                .iter()
+                .all(|node| matches!(node, markdown::mdast::Node::Paragraph(_)))
+        );
+    }
+
+    #[test]
     fn translation_markers_are_hidden_when_html_conversion_joins_them_to_text() {
         let markdown = format!(
             "### Orchestration of Finite State Machines\n{}### 有限状态机的编排{}",

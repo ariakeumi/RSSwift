@@ -154,6 +154,19 @@ pub(super) fn handle(command: Command, workspace: String, state: &WorkerState) {
                 state,
             )
         }
+        Command::SetFeedReadingSetting {
+            id,
+            setting,
+            enabled,
+            reply,
+        } => super::subscriptions::set_feed_reading_setting(
+            workspace.clone(),
+            id,
+            setting,
+            enabled,
+            reply,
+            state,
+        ),
         Command::ResetTitleTranslationCutoffs { reply } => {
             super::subscriptions::reset_title_translation_cutoffs(workspace.clone(), reply, state)
         }
@@ -177,9 +190,15 @@ pub(super) fn handle(command: Command, workspace: String, state: &WorkerState) {
             reply,
         } => super::connections::connect(kind, endpoint, username, secret, reply, state),
         Command::Disconnect { kind, reply } => super::connections::disconnect(kind, reply, state),
-        Command::RefreshFeed { id, reply } => {
-            super::sync::refresh_feed(workspace.clone(), id, reply, state)
-        }
-        Command::Refresh { force, reply } => super::sync::refresh(workspace, force, reply, state),
+        Command::RefreshFeed {
+            id,
+            progress,
+            reply,
+        } => super::sync::refresh_feed(workspace.clone(), id, progress, reply, state),
+        Command::Refresh {
+            force,
+            progress,
+            reply,
+        } => super::sync::refresh(workspace, force, progress, reply, state),
     }
 }

@@ -2,6 +2,7 @@
 
 mod catalog;
 mod dispatch;
+mod navigation;
 pub(in crate::ui) mod keymap;
 mod palette;
 

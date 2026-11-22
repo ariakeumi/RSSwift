@@ -2,7 +2,9 @@
 
 mod actions;
 mod macos;
+mod motion;
 mod navigation;
+mod scroll;
 mod state;
 mod view;
 mod visibility;

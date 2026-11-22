@@ -6,7 +6,7 @@ use crate::ui::{
     components::{BundledIcon, bundled_icon, letter_avatar},
     i18n,
 };
-use gpui_kit::base::{Disableable as _, Selectable as _, StyledExt as _};
+use gpui_kit::base::{Disableable as _, StyledExt as _};
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -17,7 +17,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use panda_core::Scope;
 
 impl ArticleList {
     pub(super) fn render_macos(
@@ -94,20 +93,11 @@ impl ArticleList {
                             .icon(IconName::Search)
                             .tooltip(i18n::text(language, "Search title, author and body"))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.search_open = !this.search_open || !this.search.is_empty();
-                                if this.search_open {
-                                    this.search_input
-                                        .read(cx)
-                                        .focus_handle(cx)
-                                        .focus(window, cx);
-                                } else {
-                                    cx.emit(ArticleListEvent::SearchClosed);
-                                }
-                                cx.notify();
+                                this.toggle_search(window, cx);
                             })),
                     ),
             )
-            .when(self.search_open || !self.search.is_empty(), |list| {
+            .when(self.search_open, |list| {
                 list.child(
                     div()
                         .px_4()
@@ -147,6 +137,9 @@ impl ArticleList {
             let list_font = crate::ui::components::article_list_font(&self.font_family);
             let font_size = self.font_size.clamp(12., 24.);
             let scale = font_size / 15.;
+            let row_height = self.row_height();
+            let motion = self.row_motion.clone();
+            let now = std::time::Instant::now();
             let scroll = self.scroll.clone();
             let emitter = crate::ui::context_menus::pane_menu_emitter(entity.clone());
             let elastic_capture = crate::ui::elastic_scroll::capture(
@@ -163,6 +156,7 @@ impl ArticleList {
                     range.map(|index| {
                         let article = &articles[index];
                         let id = article.id;
+                        let (offset, opacity) = motion.sample(id, now);
                         let entity = entity.clone();
                         let emitter = emitter.clone();
                         let menu_article = article.clone();
@@ -173,7 +167,7 @@ impl ArticleList {
                             Some(path) => img(path).size(px(22.)).rounded(px(4.)).object_fit(ObjectFit::Cover).into_any_element(),
                             None => avatar.into_any_element(),
                         };
-                        div().h(px(144. * scale)).px_2().py_1().child(
+                        div().h(px(row_height)).relative().top(px(offset * row_height)).opacity(opacity).px_2().py_1().child(
                             v_flex().font(list_font.clone()).id(("mac-article-row", id as u64)).size_full().px_2().py_2().gap_1().rounded(px(6.)).cursor_pointer()
                                 .bg(if selected == Some(id) { selected_background } else { cx.theme().colors.list })
                                 .when(selected != Some(id), |row| row.hover(|style| style.bg(cx.theme().list_hover)))
@@ -194,49 +188,6 @@ impl ArticleList {
                 .child(elastic_capture)
                 .child(Scrollbar::vertical(&self.scroll)));
         }
-        list.child(
-            h_flex()
-                .h(px(52.))
-                .flex_shrink_0()
-                .mx_2()
-                .px_3()
-                .gap_1()
-                .items_center()
-                .justify_between()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .children(
-                    [
-                        (
-                            "mac-scope-unread",
-                            Scope::Unread,
-                            BundledIcon::CircleFill,
-                            "Unread",
-                        ),
-                        ("mac-scope-all", Scope::All, BundledIcon::ListFlat, "All"),
-                        (
-                            "mac-scope-starred",
-                            Scope::Starred,
-                            BundledIcon::Star,
-                            "Starred",
-                        ),
-                    ]
-                    .into_iter()
-                    .map(|(id, scope, icon, label)| {
-                        let selected = self.scope == scope
-                            || (scope == Scope::Unread && self.scope.is_unread());
-                        Button::new(id)
-                            .ghost()
-                            .small()
-                            .icon(bundled_icon(icon))
-                            .label(i18n::text(language, label))
-                            .selected(selected)
-                            .tooltip(i18n::text(language, label))
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(ArticleListEvent::SelectScope(scope.clone()))
-                            }))
-                    }),
-                ),
-        )
+        list
     }
 }

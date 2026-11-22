@@ -16,6 +16,9 @@ pub(in crate::ui) struct Sidebar {
     pub(in crate::ui) favicon_requested: HashMap<String, std::time::Instant>,
     pub(in crate::ui) icons_dir: PathBuf,
     pub(in crate::ui) is_refreshing: bool,
+    pub(in crate::ui) sync_workspace: Option<String>,
+    pub(in crate::ui) sync_progress: Option<crate::services::SyncProgress>,
+    pub(in crate::ui) sync_failed: bool,
     pub(in crate::ui) selected_scope: panda_core::Scope,
     pub(in crate::ui) language: Language,
     pub(in crate::ui) library_source: LibrarySource,
@@ -44,6 +47,9 @@ impl Sidebar {
             favicon_requested: HashMap::new(),
             icons_dir,
             is_refreshing: false,
+            sync_workspace: None,
+            sync_progress: None,
+            sync_failed: false,
             selected_scope: panda_core::Scope::All,
             language,
             library_source: LibrarySource::Local,
@@ -52,5 +58,18 @@ impl Sidebar {
             collapsed_folders: Vec::new(),
             folder_icons: BTreeMap::new(),
         }
+    }
+
+    pub(in crate::ui) fn sync_status_label(&self) -> Option<String> {
+        if self.sync_workspace.as_deref() != Some(self.library_source.workspace()) {
+            return None;
+        }
+        if self.sync_failed {
+            return Some(crate::ui::i18n::text(self.language, "Sync failed").into());
+        }
+        self.sync_progress
+            .as_ref()
+            .filter(|_| self.is_refreshing)
+            .map(|progress| crate::ui::sync_status::progress_label(self.language, progress))
     }
 }

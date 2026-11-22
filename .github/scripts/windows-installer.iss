@@ -1,4 +1,4 @@
-; Panda Reader Windows installer (Inno Setup 6).
+; Readers Windows installer (Inno Setup 6).
 ; Compiled by bundle-windows.ps1 with /D defines:
 ;   AppVersion, VersionInfoVersion, StageDir, OutputDir, OutputName
 
@@ -11,14 +11,14 @@
 
 [Setup]
 AppId={{B7E2C4A1-9F38-4D6E-A1C5-8E2F0D47B9C3}
-AppName=Reader
+AppName=Readers
 AppVersion={#AppVersion}
 VersionInfoVersion={#VersionInfoVersion}
-AppPublisher=Panda Reader contributors
+AppPublisher=Readers contributors
 AppPublisherURL=https://github.com/yuhangch/panda-reader
 AppSupportURL=https://github.com/yuhangch/panda-reader/issues
 AppUpdatesURL=https://github.com/yuhangch/panda-reader/releases
-DefaultDirName={autopf}\Reader
+DefaultDirName={autopf}\Readers
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -27,7 +27,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 LicenseFile={#StageDir}\LICENSE.txt
 SetupIconFile=..\..\apps\panda-reader\assets\app-icon.ico
-UninstallDisplayIcon={app}\panda-reader.exe
+UninstallDisplayIcon={app}\readers.exe
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
 Compression=lzma2
@@ -39,8 +39,13 @@ RestartApplications=no
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[InstallDelete]
+Type: files; Name: "{autoprograms}\Reader.lnk"; Check: HasLegacyExecutable
+Type: files; Name: "{autodesktop}\Reader.lnk"; Check: HasLegacyExecutable
+Type: files; Name: "{app}\panda-reader.exe"
+
 [Files]
-Source: "{#StageDir}\panda-reader.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\readers.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\panda-reader-updater.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -49,8 +54,14 @@ Source: "{#StageDir}\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignorev
 Source: "{#StageDir}\THIRD_PARTY_ASSET_LICENSES\*"; DestDir: "{app}\THIRD_PARTY_ASSET_LICENSES"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Reader"; Filename: "{app}\panda-reader.exe"
-Name: "{autodesktop}\Reader"; Filename: "{app}\panda-reader.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Readers"; Filename: "{app}\readers.exe"
+Name: "{autodesktop}\Readers"; Filename: "{app}\readers.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\panda-reader.exe"; Description: "{cm:LaunchProgram,Reader}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\readers.exe"; Description: "{cm:LaunchProgram,Readers}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function HasLegacyExecutable: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\panda-reader.exe'));
+end;

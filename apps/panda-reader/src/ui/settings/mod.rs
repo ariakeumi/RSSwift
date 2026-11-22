@@ -11,6 +11,7 @@ mod plugins;
 mod reading;
 mod selectors;
 mod state;
+mod subscriptions;
 mod translation;
 mod view;
 

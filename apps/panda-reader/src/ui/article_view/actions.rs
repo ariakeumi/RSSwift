@@ -26,11 +26,9 @@ impl ArticleView {
         cx: &mut Context<ArticleView>,
     ) -> Option<Arc<gpui_kit::gpui::Image>> {
         if let Some(image) = self.article_image_cache.get(url) {
-            return Some(image.clone());
+            return Some(image);
         }
-        if !self.article_images_loading.insert(url.to_owned()) {
-            return None;
-        }
+        let generation = self.article_image_cache.start_load(url)?;
 
         const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
         use futures::AsyncReadExt as _;
@@ -84,18 +82,14 @@ impl ArticleView {
             }
             .await;
             let _ = this.update(cx, |this, cx| {
-                this.article_images_loading.remove(&url);
-                if let Ok(image) = result {
-                    if this.article_image_cache.len() >= 32 {
-                        if let Some(oldest) = this.article_image_cache_order.pop_front() {
-                            this.article_image_cache.remove(&oldest);
-                        }
-                    }
-                    this.article_image_cache_order.push_back(url.clone());
-                    this.article_image_cache.insert(url, image);
-                    cx.notify();
-                } else if let Err(error) = result {
+                if let Err(error) = &result {
                     eprintln!("article image could not be loaded: {error}");
+                }
+                if this
+                    .article_image_cache
+                    .finish_load(url, generation, result.ok())
+                {
+                    cx.notify();
                 }
             });
         })
@@ -129,6 +123,14 @@ impl ReaderWindow {
 
     pub(in crate::ui) fn open_article(&mut self, id: i64, cx: &mut Context<Self>) {
         self.save_current_reading_progress(cx);
+        if let Some(summary) = self.read_article_reader(cx, |reader| {
+            reader
+                .article
+                .as_ref()
+                .map(|article| article.summary.clone())
+        }) {
+            self.update_article_list(cx, |list, _| list.navigation_history.remember(&summary));
+        }
         let (translating_id, previous_id, revision) = self.update_article_reader(cx, |reader| {
             reader.translation_epoch.next();
             let translating_id = reader.translating_article_id.take();
@@ -185,9 +187,10 @@ impl ReaderWindow {
         });
         self.update_article_list(cx, |list, _| {
             list.pending_navigation = None;
-            list.selected_article = Some(id);
+            list.select_article(id, |id| {
+                self.mark_revisions.contains_key(&(id, MarkField::Read))
+            });
         });
-        self.hide_read_articles(cx);
         self.sync_status_bar(cx);
         cx.spawn(async move |this, cx| {
             let result = response
@@ -203,10 +206,25 @@ impl ReaderWindow {
                     Ok(prepared) => {
                         let reading_progress = prepared.reading_progress;
                         let article = prepared.article;
+                        this.update_article_list(cx, |list, _| {
+                            list.remember_article(&article.summary)
+                        });
+                        this.hide_read_articles(cx);
                         let mark_read =
                             this.preferences.mark_read_on_open && !article.summary.is_read;
-                        let should_auto_extract = this.preferences.auto_extract_full_text
-                            && article.extracted_html.is_none()
+                        let auto_extract = this
+                            .sidebar
+                            .read(cx)
+                            .feeds
+                            .iter()
+                            .find(|feed| feed.id == article.summary.feed_id)
+                            .and_then(|feed| feed.auto_extract_full_text)
+                            .unwrap_or(this.preferences.auto_extract_full_text);
+                        let should_auto_extract = auto_extract
+                            && article
+                                .extracted_html
+                                .as_deref()
+                                .is_none_or(|html| html.trim().is_empty())
                             && article.url.is_some();
                         this.update_article_reader(cx, |reader| {
                             reader.show_loading_skeleton = false;
@@ -227,6 +245,8 @@ impl ReaderWindow {
                         }
                         if should_auto_extract {
                             this.extract(id, false, cx);
+                        } else {
+                            this.auto_translate_article(id, cx);
                         }
                     }
                     Err(error) => {
@@ -389,24 +409,15 @@ impl ReaderWindow {
         value: bool,
         cx: &mut Context<Self>,
     ) {
-        let retain_opened_row =
-            field == MarkField::Read && value && self.list.read(cx).selected_article == Some(id);
-        self.mark_article(id, field, value, retain_opened_row, cx);
+        self.mark_article(id, field, value, cx);
     }
 
     fn mark_on_open(&mut self, id: i64, cx: &mut Context<Self>) {
         // Keep the opened row available for sequential navigation in unread mode.
-        self.mark_article(id, MarkField::Read, true, true, cx);
+        self.mark_article(id, MarkField::Read, true, cx);
     }
 
-    fn mark_article(
-        &mut self,
-        id: i64,
-        field: MarkField,
-        value: bool,
-        retain_opened_row: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn mark_article(&mut self, id: i64, field: MarkField, value: bool, cx: &mut Context<Self>) {
         let current = self
             .read_article_reader(cx, |reader| {
                 reader
@@ -429,13 +440,10 @@ impl ReaderWindow {
         let mark_revision = self.next_mark_revision;
         self.mark_revisions.insert((id, field), mark_revision);
         let scope = self.list.read(cx).scope.clone();
-        let remove_from_scope = !retain_opened_row
-            && ((scope.is_unread() && field == MarkField::Read && value)
-                || matches!(
-                    (&scope, field, value),
-                    (Scope::Starred, MarkField::Starred, false)
-                        | (Scope::Later, MarkField::Later, false)
-                ));
+        let remove_from_scope = matches!(
+            (&scope, field, value),
+            (Scope::Starred, MarkField::Starred, false) | (Scope::Later, MarkField::Later, false)
+        );
         self.update_article_reader(cx, |reader| {
             if let Some(article) = &mut reader.article {
                 if article.summary.id == id {
@@ -459,6 +467,9 @@ impl ReaderWindow {
                 }
             }
         });
+        if field == MarkField::Read {
+            self.hide_read_articles(cx);
+        }
         if field == MarkField::Read
             && old_read != value
             && let Some(feed_id) = feed_id
@@ -628,6 +639,7 @@ impl ReaderWindow {
                                             reader.article = Some(prepared.article);
                                         });
                                         this.set_flash(this.t("Full text extracted"), cx);
+                                        this.auto_translate_article(id, cx);
                                     }
                                     Err(error) => this.set_error(error),
                                 }
@@ -636,12 +648,33 @@ impl ReaderWindow {
                         })
                         .detach();
                     }
-                    Err(error) => this.set_error(error),
+                    Err(error) => {
+                        this.set_error(error);
+                        // A failed page fetch still leaves the feed body available to translate.
+                        this.auto_translate_article(id, cx);
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn auto_translate_article(&mut self, id: i64, cx: &mut Context<Self>) {
+        let should_translate =
+            self.read_article_reader(cx, |reader| {
+                !reader.showing_translation
+                    && reader.translating_article_id.is_none()
+                    && reader.article.as_ref().is_some_and(|article| {
+                        article.summary.id == id
+                            && self.sidebar.read(cx).feeds.iter().any(|feed| {
+                                feed.id == article.summary.feed_id && feed.auto_translate
+                            })
+                    })
+            });
+        if should_translate && self.translator_config.is_configured() {
+            self.toggle_or_translate(id, cx);
+        }
     }
 
     pub(in crate::ui) fn toggle_or_translate(&mut self, id: i64, cx: &mut Context<Self>) {
@@ -687,7 +720,7 @@ impl ReaderWindow {
                 cx,
             );
             self.settings.open = true;
-            self.settings.select_page(SettingsPage::Reading);
+            self.settings.select_page(SettingsPage::Translation);
             cx.notify();
             return;
         }

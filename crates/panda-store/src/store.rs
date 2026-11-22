@@ -31,7 +31,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 7;
+pub const CURRENT_SCHEMA_VERSION: i64 = 8;
 use url::Url;
 
 pub struct Store {
@@ -325,7 +325,7 @@ impl Store {
         let feeds = if include_feeds {
             let mut feeds_statement = self.connection.prepare(
                 "SELECT f.id, COALESCE(f.custom_title,f.title), f.feed_url, f.site_url, f.folder,
-                        COUNT(a.id), f.last_error, f.auto_translate_titles
+                        COUNT(a.id), f.last_error, f.auto_translate_titles, f.auto_extract_full_text, f.auto_translate
                  FROM feeds f LEFT JOIN articles a ON a.feed_id=f.id AND a.is_read=0
                  WHERE f.workspace=?1
                  GROUP BY f.id ORDER BY COALESCE(f.folder,''), COALESCE(f.custom_title,f.title) COLLATE NOCASE",
@@ -341,6 +341,8 @@ impl Store {
                         unread: row.get(5)?,
                         last_error: row.get(6)?,
                         auto_translate_titles: row.get::<_, i64>(7)? != 0,
+                        auto_extract_full_text: row.get(8)?,
+                        auto_translate: row.get(9)?,
                     })
                 })?
                 .collect::<Result<Vec<_>, _>>()?

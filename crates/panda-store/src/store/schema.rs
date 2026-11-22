@@ -467,6 +467,16 @@ impl Store {
             ensure_column(&connection, "articles", "source_page_content_type", "TEXT")?;
             connection.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
         }
+        if schema_version < 8 {
+            ensure_column(&connection, "feeds", "auto_extract_full_text", "INTEGER")?;
+            ensure_column(
+                &connection,
+                "feeds",
+                "auto_translate",
+                "INTEGER NOT NULL DEFAULT 0",
+            )?;
+            connection.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
+        }
         if schema_version < CURRENT_SCHEMA_VERSION {
             let integrity: String =
                 connection.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;

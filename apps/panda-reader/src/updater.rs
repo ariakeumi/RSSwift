@@ -611,8 +611,8 @@ fn classify_windows_install_scope(
 
     match matches.as_slice() {
         [scope] => Ok(*scope),
-        [] => Err("Automatic updates cannot verify this installation's user or all-users scope. Reinstall with the Panda Reader setup package or update manually.".into()),
-        _ => Err("More than one Panda Reader install registration matches this folder. Update manually to avoid changing installation scope.".into()),
+        [] => Err("Automatic updates cannot verify this installation's user or all-users scope. Reinstall with the Readers setup package or update manually.".into()),
+        _ => Err("More than one Readers install registration matches this folder. Update manually to avoid changing installation scope.".into()),
     }
 }
 
@@ -662,7 +662,7 @@ fn windows_install_locations() -> Result<(Option<PathBuf>, Option<PathBuf>), Str
         }
         if status != 0 {
             return Err(format!(
-                "Could not inspect the Panda Reader installer registration ({status})."
+                "Could not inspect the Readers installer registration ({status})."
             ));
         }
 
@@ -690,7 +690,7 @@ fn windows_install_locations() -> Result<(Option<PathBuf>, Option<PathBuf>), Str
                 return Ok(None);
             }
             return Err(format!(
-                "Could not read the Panda Reader install location ({status})."
+                "Could not read the Readers install location ({status})."
             ));
         }
         if value_type != REG_SZ || byte_len < 2 {
@@ -715,7 +715,7 @@ fn windows_install_locations() -> Result<(Option<PathBuf>, Option<PathBuf>), Str
         unsafe { RegCloseKey(key) };
         if status != 0 {
             return Err(format!(
-                "Could not read the Panda Reader install location ({status})."
+                "Could not read the Readers install location ({status})."
             ));
         }
         let wide = value[..byte_len as usize]
@@ -724,7 +724,7 @@ fn windows_install_locations() -> Result<(Option<PathBuf>, Option<PathBuf>), Str
             .take_while(|unit| *unit != 0)
             .collect::<Vec<_>>();
         let path = String::from_utf16(&wide)
-            .map_err(|_| "The Panda Reader install location is not valid UTF-16.".to_owned())?;
+            .map_err(|_| "The Readers install location is not valid UTF-16.".to_owned())?;
         Ok((!path.is_empty()).then(|| PathBuf::from(path)))
     }
 
@@ -743,7 +743,7 @@ fn detect_installation() -> Result<InstallPlan, String> {
     {
         let root = executable
             .parent()
-            .ok_or_else(|| "Could not locate the Panda Reader installation folder.".to_owned())?;
+            .ok_or_else(|| "Could not locate the Readers installation folder.".to_owned())?;
         let (current_user_install, all_users_install) = windows_install_locations()?;
         let scope = classify_windows_install_scope(root, current_user_install, all_users_install)?;
         if !root.join("unins000.exe").is_file() {
@@ -765,7 +765,7 @@ fn detect_installation() -> Result<InstallPlan, String> {
         let bundle = executable
             .ancestors()
             .find(|path| path.extension().is_some_and(|extension| extension == "app"))
-            .ok_or_else(|| "Panda Reader is not running from an application bundle.".to_owned())?;
+            .ok_or_else(|| "Readers is not running from an application bundle.".to_owned())?;
         let parent = bundle
             .parent()
             .ok_or_else(|| "Could not locate the application folder.".to_owned())?;
@@ -1025,7 +1025,7 @@ fn wait_for_parent(pid: u32) -> Result<(), String> {
     let until = std::time::Instant::now() + Duration::from_secs(180);
     while process_is_running(pid) {
         if std::time::Instant::now() >= until {
-            return Err("Timed out waiting for Panda Reader to close.".into());
+            return Err("Timed out waiting for Readers to close.".into());
         }
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -1067,7 +1067,7 @@ fn apply_windows_setup(
 ) -> Result<(), String> {
     let root = target
         .parent()
-        .ok_or_else(|| "Could not locate the Panda Reader installation folder.".to_owned())?;
+        .ok_or_else(|| "Could not locate the Readers installation folder.".to_owned())?;
     let (current_user_install, all_users_install) = windows_install_locations()?;
     let scope = classify_windows_install_scope(root, current_user_install, all_users_install)?;
     if scope != expected_scope {
@@ -1102,15 +1102,13 @@ fn apply_windows_setup(
         }
         return Err(format!("The installer exited with {status}."));
     }
-    let launch = Command::new(target).spawn();
+    let launch = Command::new(root.join("readers.exe")).spawn();
     if let Err(error) = launch {
         if let Some(backup) = &backup {
             let _ = fs::copy(backup, target);
             let _ = fs::remove_file(backup);
         }
-        return Err(format!(
-            "Could not relaunch Panda Reader {version}: {error}"
-        ));
+        return Err(format!("Could not relaunch Readers {version}: {error}"));
     }
     if let Some(backup) = backup {
         let _ = fs::remove_file(backup);
@@ -1172,9 +1170,7 @@ fn run_windows_setup(
     if unsafe { ShellExecuteExW(&mut execute_info) } == 0 {
         let error = std::io::Error::last_os_error();
         if error.raw_os_error() == Some(ERROR_CANCELLED as i32) {
-            return Err(
-                "Administrator approval was cancelled. Panda Reader was not updated.".into(),
-            );
+            return Err("Administrator approval was cancelled. Readers was not updated.".into());
         }
         return Err(format!("Could not start the elevated installer: {error}"));
     }
@@ -1442,11 +1438,23 @@ fn apply_mac_bundle(
         let _ = fs::remove_dir_all(&stage);
         return Err("Could not unpack the macOS update.".into());
     }
-    let staged_bundle = extracted.join("Panda Reader.app");
-    if !staged_bundle.join("Contents/MacOS/panda-reader").is_file() {
+    let Some(staged_bundle) = [
+        ("Readers.app", "readers"),
+        ("Reader.app", "panda-reader"),
+        ("Panda Reader.app", "panda-reader"),
+    ]
+    .into_iter()
+    .find_map(|(bundle, executable)| {
+        let bundle = extracted.join(bundle);
+        bundle
+            .join("Contents/MacOS")
+            .join(executable)
+            .is_file()
+            .then_some(bundle)
+    }) else {
         let _ = fs::remove_dir_all(&stage);
-        return Err("The downloaded package is not a Panda Reader application.".into());
-    }
+        return Err("The downloaded package does not contain the Readers application.".into());
+    };
     let signature = Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
         .arg(&staged_bundle)
@@ -1456,19 +1464,19 @@ fn apply_mac_bundle(
         let _ = fs::remove_dir_all(&stage);
         return Err("The downloaded app signature could not be verified.".into());
     }
-    let backup = parent.join(format!(".Panda Reader.app.backup-{}", std::process::id()));
+    let backup = parent.join(format!(".readers-app-backup-{}", std::process::id()));
     fs::rename(target, &backup)
         .map_err(|error| format!("Could not back up the installed app: {error}"))?;
     if let Err(error) = fs::rename(&staged_bundle, target) {
         let _ = fs::rename(&backup, target);
         let _ = fs::remove_dir_all(&stage);
-        return Err(format!("Could not install Panda Reader {version}: {error}"));
+        return Err(format!("Could not install Readers {version}: {error}"));
     }
     if let Err(error) = Command::new("/usr/bin/open").arg("-n").arg(target).spawn() {
         let _ = fs::remove_dir_all(target);
         let _ = fs::rename(&backup, target);
         let _ = fs::remove_dir_all(&stage);
-        return Err(format!("Could not relaunch Panda Reader: {error}"));
+        return Err(format!("Could not relaunch Readers: {error}"));
     }
     let _ = fs::remove_dir_all(backup);
     let _ = fs::remove_dir_all(stage);
@@ -1503,7 +1511,7 @@ fn apply_linux_appimage(
     if let Err(error) = launch {
         let _ = fs::remove_file(target);
         let _ = fs::rename(&backup, target);
-        return Err(format!("Could not relaunch Panda Reader: {error}"));
+        return Err(format!("Could not relaunch Readers: {error}"));
     }
     let _ = fs::remove_file(backup);
     Ok(())

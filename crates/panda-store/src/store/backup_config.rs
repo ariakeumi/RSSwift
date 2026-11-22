@@ -9,12 +9,16 @@ pub struct BackupFeed {
     pub custom_title: Option<String>,
     pub folder: Option<String>,
     pub auto_translate_titles: bool,
+    #[serde(default)]
+    pub auto_extract_full_text: Option<bool>,
+    #[serde(default)]
+    pub auto_translate: bool,
 }
 
 impl Store {
     pub fn export_local_backup_feeds(&self) -> anyhow::Result<Vec<BackupFeed>> {
         let mut statement = self.connection.prepare(
-            "SELECT feed_url,title,custom_title,folder,auto_translate_titles
+            "SELECT feed_url,title,custom_title,folder,auto_translate_titles,auto_extract_full_text,auto_translate
              FROM feeds WHERE workspace='local' AND source='local'
              ORDER BY feed_url COLLATE NOCASE",
         )?;
@@ -26,6 +30,8 @@ impl Store {
                     custom_title: row.get(2)?,
                     folder: row.get(3)?,
                     auto_translate_titles: row.get::<_, i64>(4)? != 0,
+                    auto_extract_full_text: row.get(5)?,
+                    auto_translate: row.get(6)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?)
@@ -48,15 +54,15 @@ impl Store {
                 )?;
                 if exists {
                     changed += self.connection.execute(
-                        "UPDATE feeds SET title=?1,custom_title=?2,folder=?3,auto_translate_titles=?4
+                        "UPDATE feeds SET title=?1,custom_title=?2,folder=?3,auto_translate_titles=?4,auto_extract_full_text=?6,auto_translate=?7
                          WHERE workspace='local' AND feed_url=?5 AND source='local'",
-                        rusqlite::params![feed.title, feed.custom_title, feed.folder, i64::from(feed.auto_translate_titles), feed_url],
+                        rusqlite::params![feed.title, feed.custom_title, feed.folder, i64::from(feed.auto_translate_titles), feed_url, feed.auto_extract_full_text, feed.auto_translate],
                     )?;
                 } else {
                     self.connection.execute(
-                        "INSERT INTO feeds(feed_url,title,custom_title,folder,source,workspace,auto_translate_titles)
-                         VALUES(?1,?2,?3,?4,'local','local',?5)",
-                        rusqlite::params![feed_url, feed.title, feed.custom_title, feed.folder, i64::from(feed.auto_translate_titles)],
+                        "INSERT INTO feeds(feed_url,title,custom_title,folder,source,workspace,auto_translate_titles,auto_extract_full_text,auto_translate)
+                         VALUES(?1,?2,?3,?4,'local','local',?5,?6,?7)",
+                        rusqlite::params![feed_url, feed.title, feed.custom_title, feed.folder, i64::from(feed.auto_translate_titles), feed.auto_extract_full_text, feed.auto_translate],
                     )?;
                     changed += 1;
                 }
@@ -112,6 +118,8 @@ mod tests {
                     custom_title: Some("Custom".into()),
                     folder: Some("News".into()),
                     auto_translate_titles: true,
+                    auto_extract_full_text: Some(false),
+                    auto_translate: true,
                 },
                 BackupFeed {
                     feed_url: "https://new.test/rss".into(),
@@ -119,6 +127,8 @@ mod tests {
                     custom_title: None,
                     folder: None,
                     auto_translate_titles: false,
+                    auto_extract_full_text: None,
+                    auto_translate: false,
                 },
             ])
             .unwrap();
@@ -137,5 +147,15 @@ mod tests {
             )
             .unwrap();
         assert_eq!(feed_count, 2);
+        let exported = store.export_local_backup_feeds().unwrap();
+        let kept = exported
+            .iter()
+            .find(|feed| feed.feed_url == "https://keep.test/rss")
+            .unwrap();
+        assert_eq!(kept.auto_extract_full_text, Some(false));
+        assert!(kept.auto_translate);
+        let restored = serde_json::from_str::<BackupFeed>(r#"{"feed_url":"https://legacy.test/rss","title":"Legacy","custom_title":null,"folder":null,"auto_translate_titles":false}"#).unwrap();
+        assert_eq!(restored.auto_extract_full_text, None);
+        assert!(!restored.auto_translate);
     }
 }

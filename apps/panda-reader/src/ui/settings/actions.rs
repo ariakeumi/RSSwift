@@ -25,6 +25,15 @@ pub(super) enum ReaderSetting {
 }
 
 impl ReaderWindow {
+    pub(in crate::ui) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.open = false;
+        self.settings.theme_picker_open = false;
+        // Hidden settings inputs retain their focus handles. Return focus to
+        // Reader so printable shortcuts are no longer treated as text input.
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
     pub(in crate::ui) fn set_article_network_mode(
         &mut self,
         mode: ArticleNetworkMode,
@@ -154,7 +163,7 @@ impl ReaderWindow {
             Ok(()) => {
                 self.update_status = UpdateStatus::NextLaunch(update.clone());
                 self.set_flash(
-                    self.t("Update will install next time you start Reader."),
+                    self.t("Update will install next time you start Readers."),
                     cx,
                 );
                 cx.notify();

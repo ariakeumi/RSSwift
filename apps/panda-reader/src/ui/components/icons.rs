@@ -13,12 +13,9 @@ pub(in crate::ui) enum BundledIcon {
     Close,
     ListFlat,
     Plugins,
-    Image,
-    ImageOff,
     Star,
     StarFill,
     Bookmark,
-    BookmarkCheck,
     Share,
     Circle,
     CircleFill,
@@ -45,14 +42,11 @@ pub(in crate::ui) fn bundled_icon(icon: BundledIcon) -> Icon {
         BundledIcon::Close => Icon::new(IconName::X),
         BundledIcon::ListFlat => Icon::new(IconName::List),
         BundledIcon::Plugins => Icon::new(IconName::Puzzle),
-        BundledIcon::Image => Icon::new(IconName::Image),
-        BundledIcon::ImageOff => Icon::new(IconName::ImageOff),
         BundledIcon::Star => Icon::new(IconName::Star),
         BundledIcon::StarFill => {
             Icon::default().data(include_bytes!("../../../assets/icons/star-fill.svg"))
         }
         BundledIcon::Bookmark => Icon::new(IconName::Bookmark),
-        BundledIcon::BookmarkCheck => Icon::new(IconName::BookmarkCheck),
         BundledIcon::Share => Icon::new(IconName::Share),
         BundledIcon::Circle => {
             Icon::default().data(include_bytes!("../../../assets/icons/circle.svg"))

@@ -2,7 +2,6 @@
 
 pub(crate) const MAC_TOOLBAR_HEIGHT: f32 = 52.;
 pub(crate) const SIDEBAR_WIDTH: f32 = 225.;
-pub(crate) const MAC_TRAFFIC_LIGHT_LEADING: f32 = 20.;
 pub(crate) const MAC_TRAFFIC_LIGHT_RESERVED: f32 = 104.;
 pub(crate) const MAC_SIDEBAR_BREAKPOINT: f32 = 1040.;
 pub(crate) const MAC_MIN_WIDTH: f32 = 600.;

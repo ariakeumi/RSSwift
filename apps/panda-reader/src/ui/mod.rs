@@ -17,6 +17,7 @@ mod settings;
 mod sidebar;
 mod status;
 mod subscriptions;
+mod sync_status;
 pub(crate) mod theme;
 mod window;
 

@@ -84,6 +84,7 @@ impl ReaderWindow {
     ) -> impl IntoElement {
         let title = match self.settings.page {
             SettingsPage::General => "General",
+            SettingsPage::Subscriptions => "Subscriptions",
             SettingsPage::Reading => "Reading",
             SettingsPage::Keyboard => "Keyboard shortcuts",
             SettingsPage::Appearance => "Appearance",
@@ -116,11 +117,9 @@ impl ReaderWindow {
                             .with_size(gpui_kit::component::Size::Medium)
                             .ghost()
                             .icon(bundled_icon(BundledIcon::Close).text_color(rgb(0xe6e7e7)))
-                            .tooltip(self.t("Back to Reader"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.settings.open = false;
-                                this.settings.theme_picker_open = false;
-                                cx.notify();
+                            .tooltip(self.t("Back to Readers"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_settings(window, cx);
                             })),
                     )
                     .child(

@@ -190,6 +190,27 @@ impl Store {
         Ok(())
     }
 
+    pub fn set_feed_reading_setting(
+        &self,
+        id: i64,
+        setting: panda_core::FeedReadingSetting,
+        enabled: bool,
+    ) -> anyhow::Result<()> {
+        let sql = match setting {
+            panda_core::FeedReadingSetting::AutoExtractFullText => {
+                "UPDATE feeds SET auto_extract_full_text=?1 WHERE id=?2 AND workspace=?3"
+            }
+            panda_core::FeedReadingSetting::AutoTranslate => {
+                "UPDATE feeds SET auto_translate=?1 WHERE id=?2 AND workspace=?3"
+            }
+        };
+        let changed = self
+            .connection
+            .execute(sql, params![enabled, id, self.workspace])?;
+        anyhow::ensure!(changed == 1, "Feed not found in this workspace");
+        Ok(())
+    }
+
     pub fn reset_auto_title_translation_cutoffs(&self) -> anyhow::Result<()> {
         self.connection.execute(
             "UPDATE feeds SET auto_translate_titles_after_article_id=COALESCE((SELECT MAX(id) FROM articles WHERE feed_id=feeds.id),0) WHERE workspace=?1 AND auto_translate_titles=1",

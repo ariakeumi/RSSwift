@@ -1,23 +1,25 @@
 //! AppKit integration that GPUI's cross-platform window options do not expose.
-use super::{preferences::Language, window_chrome::*};
+use super::preferences::Language;
 use crate::ui::i18n;
-use gpui_kit::{Window, point, px};
+use gpui_kit::Window;
 use objc2::{MainThreadMarker, sel};
-use objc2_app_kit::{NSApplication, NSView, NSWindowButton, NSWindowCollectionBehavior};
+use objc2_app_kit::{NSApplication, NSView, NSWindowCollectionBehavior};
 use objc2_foundation::NSString;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub(crate) fn configure_window(window: &mut Window) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return;
-    };
+mod window_chrome;
+pub(crate) use window_chrome::WindowChrome;
+
+pub(crate) fn configure_window(window: &mut Window) -> Option<WindowChrome> {
+    let main_thread = MainThreadMarker::new()?;
+    let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
+        return None;
     };
     // SAFETY: GPUI returns its live AppKit content view, and window creation runs
     // on the main thread. The view and its window outlive this borrowed reference.
     let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-    let Some(native) = view.window() else { return };
+    let native = view.window()?;
     let mut behavior = native.collectionBehavior();
     behavior.remove(
         NSWindowCollectionBehavior::Transient
@@ -33,13 +35,12 @@ pub(crate) fn configure_window(window: &mut Window) {
     );
     native.setCollectionBehavior(behavior);
     native.setMovable(true);
-    // Use the OS's current button dimensions/spacing, centered in our 52pt bar.
-    // GPUI restores these frames after native full-screen transitions.
-    if let Some(close) = native.standardWindowButton(NSWindowButton::CloseButton) {
-        let button_height = close.frame().size.height as f32;
-        let top = (MAC_TOOLBAR_HEIGHT - button_height).max(0.) / 2.;
-        window.set_traffic_light_position(point(px(MAC_TRAFFIC_LIGHT_LEADING), px(top)));
-    }
+    // An empty unified toolbar gives the traffic lights their native toolbar
+    // alignment while our full-size GPUI content draws the controls underneath.
+    // Keep GPUI's traffic_light_position unset: it resizes AppKit's titlebar
+    // container and restores/repositions the buttons during full-screen resize
+    // callbacks, fighting AppKit's transition layout and making them jump.
+    Some(WindowChrome::install(&native, main_thread))
 }
 
 pub(crate) fn register_system_menus(language: Language) {

@@ -17,7 +17,7 @@ $Stage = "dist/$Name"
 Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Stage, dist | Out-Null
 
-Copy-Item "target/$Target/release/panda-reader.exe" "$Stage/panda-reader.exe"
+Copy-Item "target/$Target/release/readers.exe" "$Stage/readers.exe"
 Copy-Item "target/$Target/release/panda-reader-updater.exe" "$Stage/panda-reader-updater.exe"
 Copy-Item LICENSE "$Stage/LICENSE.txt"
 Copy-Item README.md "$Stage/README.md"
@@ -31,7 +31,7 @@ Compress-Archive -Path "$Stage/*" -DestinationPath "dist/$Name.zip" -Force
 if (-not (Test-Path "dist/$Name.zip") -or (Get-Item "dist/$Name.zip").Length -eq 0) {
     throw "Portable archive was not created"
 }
-if (-not (Test-Path "$Stage/panda-reader.exe") -or (Get-Item "$Stage/panda-reader.exe").Length -eq 0) {
+if (-not (Test-Path "$Stage/readers.exe") -or (Get-Item "$Stage/readers.exe").Length -eq 0) {
     throw "Staged executable is missing"
 }
 if (-not (Test-Path "$Stage/panda-reader-updater.exe") -or (Get-Item "$Stage/panda-reader-updater.exe").Length -eq 0) {
@@ -39,8 +39,8 @@ if (-not (Test-Path "$Stage/panda-reader-updater.exe") -or (Get-Item "$Stage/pan
 }
 $ZipCheck = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist/$Name.zip").Path)
 try {
-    if (-not ($ZipCheck.Entries | Where-Object { $_.FullName -eq 'panda-reader.exe' })) {
-        throw "Portable archive does not contain panda-reader.exe"
+    if (-not ($ZipCheck.Entries | Where-Object { $_.FullName -eq 'readers.exe' })) {
+        throw "Portable archive does not contain readers.exe"
     }
     if (-not ($ZipCheck.Entries | Where-Object { $_.FullName -eq 'panda-reader-updater.exe' })) {
         throw "Portable archive does not contain panda-reader-updater.exe"

@@ -31,9 +31,9 @@ APPDIR="dist/AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/doc/panda-reader/THIRD_PARTY_ASSET_LICENSES/fonts" dist
 
-cp "target/${TARGET}/release/panda-reader" "$APPDIR/usr/bin/panda-reader"
+cp "target/${TARGET}/release/readers" "$APPDIR/usr/bin/readers"
 cp "target/${TARGET}/release/panda-reader-updater" "$APPDIR/usr/bin/panda-reader-updater"
-chmod +x "$APPDIR/usr/bin/panda-reader"
+chmod +x "$APPDIR/usr/bin/readers"
 chmod +x "$APPDIR/usr/bin/panda-reader-updater"
 cp LICENSE "$APPDIR/usr/share/doc/panda-reader/LICENSE"
 cp README.md "$APPDIR/usr/share/doc/panda-reader/README.md"
@@ -45,13 +45,13 @@ cp apps/panda-reader/assets/fonts/*LICENSE* "$APPDIR/usr/share/doc/panda-reader/
 cat > "$TOOLS/panda-reader.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Reader
+Name=Readers
 Comment=A desktop RSS reader
-Exec=panda-reader
+Exec=readers
 Icon=panda-reader
 Categories=Network;News;
 Terminal=false
-StartupWMClass=panda-reader
+StartupWMClass=li.baka.reader
 X-AppImage-Version=${VERSION}
 DESKTOP
 
@@ -59,7 +59,7 @@ convert apps/panda-reader/assets/app-icon.png -resize 256x256 "$TOOLS/panda-read
 
 "$LINUXDEPLOY" \
   --appdir "$APPDIR" \
-  --executable "$APPDIR/usr/bin/panda-reader" \
+  --executable "$APPDIR/usr/bin/readers" \
   --executable "$APPDIR/usr/bin/panda-reader-updater" \
   --desktop-file "$TOOLS/panda-reader.desktop" \
   --icon-file "$TOOLS/panda-reader.png"
@@ -86,7 +86,7 @@ fi
 chmod +x "dist/${NAME}.AppImage"
 test -s "dist/${NAME}.AppImage"
 "dist/${NAME}.AppImage" --appimage-extract >/dev/null
-test -x squashfs-root/usr/bin/panda-reader
+test -x squashfs-root/usr/bin/readers
 test -x squashfs-root/usr/bin/panda-reader-updater
 rm -rf squashfs-root
 rm -rf "$APPDIR" "$TOOLS"

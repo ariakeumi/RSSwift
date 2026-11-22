@@ -56,7 +56,7 @@ pub fn run() {
     let config = match AppConfig::load() {
         Ok(config) => config,
         Err(error) => {
-            eprintln!("Could not start Panda Reader: {error:#}");
+            eprintln!("Could not start Readers: {error:#}");
             return;
         }
     };
@@ -94,7 +94,9 @@ pub fn run() {
         translator_path,
     });
     let reopen = launch.clone();
-    let application = gpui_kit::application().with_assets(AppAssets);
+    let application = gpui_kit::application()
+        .with_assets(AppAssets)
+        .with_quit_mode(QuitMode::LastWindowClosed);
     application.on_reopen(move |cx| reopen.open(cx));
     application.run(move |cx| {
         gpui_kit::init(cx);
@@ -140,8 +142,7 @@ pub fn run() {
     });
 }
 
-/// Keep the service layer alive when the last macOS window closes, and recreate
-/// presentation state from the saved settings when reopened from the Dock/menu.
+/// Share services and startup paths when opening or activating the reader window.
 struct ReaderApplication {
     services: AppServices,
     data_dir: PathBuf,
@@ -213,7 +214,7 @@ impl ReaderApplication {
             app_id: Some("li.baka.reader".into()),
             icon: Some(std::sync::Arc::new(
                 image::load_from_memory(include_bytes!("../../assets/app-icon.png"))
-                    .expect("failed to decode Panda Reader icon")
+                    .expect("failed to decode Readers icon")
                     .into_rgba8(),
             )),
             ..if cfg!(target_os = "macos") {
@@ -222,6 +223,8 @@ impl ReaderApplication {
                     titlebar: Some(TitlebarOptions {
                         title: None,
                         appears_transparent: true,
+                        // AppKit's unified toolbar owns traffic-light layout,
+                        // including the native full-screen transition.
                         traffic_light_position: None,
                     }),
                     is_movable: true,
@@ -235,9 +238,7 @@ impl ReaderApplication {
             }
         };
         cx.open_window(options, move |window, cx| {
-            window.set_window_title("Reader");
-            #[cfg(target_os = "macos")]
-            macos::configure_window(window);
+            window.set_window_title("Readers");
             let reader = cx.new(|cx| {
                 ui::ReaderWindow::new(
                     window,
@@ -261,7 +262,7 @@ impl ReaderApplication {
                 root
             })
         })
-        .expect("failed to open Panda Reader window");
+        .expect("failed to open Readers window");
         cx.activate(true);
     }
 }

@@ -1928,3 +1928,76 @@ fn unread_feed_and_folder_scopes_filter_before_search_and_pagination() {
         3
     );
 }
+
+#[test]
+fn feed_reading_settings_migrate_persist_and_stay_in_their_workspace() {
+    use panda_core::FeedReadingSetting::{AutoExtractFullText, AutoTranslate};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("reading-settings.sqlite3");
+    let store = Store::open(&path).unwrap();
+    store.connection.execute_batch(
+        "INSERT INTO feeds(id,feed_url,title,workspace) VALUES(1,'https://one.test/rss','One','local');
+         INSERT INTO feeds(id,feed_url,title,workspace) VALUES(2,'https://two.test/rss','Two','local');
+         INSERT INTO feeds(id,feed_url,title,source,workspace) VALUES(3,'https://one.test/rss','Remote','miniflux','provider:miniflux');
+         ALTER TABLE feeds DROP COLUMN auto_extract_full_text;
+         ALTER TABLE feeds DROP COLUMN auto_translate;
+         PRAGMA user_version=7;"
+    ).unwrap();
+    drop(store);
+    Store::migrate(&path).unwrap();
+    let mut store = Store::open(&path).unwrap();
+    let initial = store.snapshot(Scope::All, "", 20, None, true).unwrap();
+    assert!(
+        initial
+            .feeds
+            .iter()
+            .all(|feed| feed.auto_extract_full_text.is_none() && !feed.auto_translate)
+    );
+    store
+        .set_feed_reading_setting(1, AutoExtractFullText, false)
+        .unwrap();
+    store
+        .set_feed_reading_setting(1, AutoTranslate, true)
+        .unwrap();
+    store
+        .set_feed_reading_setting(2, AutoExtractFullText, true)
+        .unwrap();
+    assert!(
+        store
+            .set_feed_reading_setting(3, AutoTranslate, true)
+            .is_err()
+    );
+    assert!(
+        store
+            .set_feed_reading_setting(99, AutoTranslate, true)
+            .is_err()
+    );
+    // Editing a subscription preserves its independently configured reading behavior.
+    store
+        .update_feed(1, "Renamed", None, "https://one.test/rss", false)
+        .unwrap();
+    store.set_workspace("provider:miniflux");
+    store
+        .set_feed_reading_setting(3, AutoTranslate, true)
+        .unwrap();
+    assert!(
+        store
+            .set_feed_reading_setting(1, AutoTranslate, false)
+            .is_err()
+    );
+    drop(store);
+    Store::migrate(&path).unwrap();
+    let store = Store::open(&path).unwrap();
+    let saved = store.snapshot(Scope::All, "", 20, None, true).unwrap();
+    let first = saved.feeds.iter().find(|feed| feed.id == 1).unwrap();
+    let second = saved.feeds.iter().find(|feed| feed.id == 2).unwrap();
+    assert_eq!(first.auto_extract_full_text, Some(false));
+    assert!(first.auto_translate);
+    assert_eq!(second.auto_extract_full_text, Some(true));
+    assert!(!second.auto_translate);
+    let remote = Store::open_read_workspace(&path, "provider:miniflux").unwrap();
+    let saved = remote.snapshot(Scope::All, "", 20, None, true).unwrap();
+    assert_eq!(saved.feeds.len(), 1);
+    assert_eq!(saved.feeds[0].auto_extract_full_text, None);
+    assert!(saved.feeds[0].auto_translate);
+}

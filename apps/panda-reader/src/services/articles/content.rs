@@ -146,6 +146,7 @@ fn strip_images(html: &str) -> String {
 }
 
 fn flatten_reader_html(html: &str) -> String {
+    let html = normalize_block_containers(html);
     let tags: HashSet<&str> = [
         "p",
         "h1",
@@ -189,8 +190,105 @@ fn flatten_reader_html(html: &str) -> String {
         .tags(tags)
         .tag_attributes(tag_attributes)
         .url_schemes(["http", "https", "mailto"].into_iter().collect())
-        .clean(html)
+        .clean(&html)
         .to_string()
+}
+
+/// Keep prose in paragraphs before stripping layout containers. Otherwise div
+/// boundaries disappear and quick_html2md drops text directly under the root.
+fn normalize_block_containers(html: &str) -> String {
+    use scraper::{Html, Node, Selector};
+
+    let mut document = Html::parse_fragment(html);
+    let selector =
+        Selector::parse("div, section, article, main, header, footer, aside, nav").unwrap();
+    let mut containers = vec![document.root_element().id()];
+    containers.extend(document.select(&selector).map(|element| element.id()));
+    let paragraph = Html::parse_fragment("<p></p>")
+        .select(&Selector::parse("p").unwrap())
+        .next()
+        .unwrap()
+        .value()
+        .clone();
+
+    for container in containers.into_iter().rev() {
+        let node = document.tree.get(container).unwrap();
+        // Do not introduce paragraph markup into headings or literal code.
+        if node.ancestors().any(|ancestor| {
+            ancestor.value().as_element().is_some_and(|element| {
+                matches!(
+                    element.name(),
+                    "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "pre" | "code"
+                )
+            })
+        }) {
+            continue;
+        }
+        let children = node.children().map(|child| child.id()).collect::<Vec<_>>();
+        let mut current_paragraph = None;
+        for child in children {
+            let node = document.tree.get(child).unwrap();
+            if node.value().as_element().is_some_and(|element| {
+                matches!(
+                    element.name(),
+                    "div"
+                        | "section"
+                        | "article"
+                        | "main"
+                        | "header"
+                        | "footer"
+                        | "aside"
+                        | "nav"
+                        | "p"
+                        | "h1"
+                        | "h2"
+                        | "h3"
+                        | "h4"
+                        | "h5"
+                        | "h6"
+                        | "ul"
+                        | "ol"
+                        | "li"
+                        | "blockquote"
+                        | "pre"
+                        | "table"
+                        | "figure"
+                        | "figcaption"
+                        | "hr"
+                        | "script"
+                        | "style"
+                )
+            }) {
+                current_paragraph = None;
+                continue;
+            }
+            if !node.value().is_element() && !node.value().is_text() {
+                continue;
+            }
+            if current_paragraph.is_none()
+                && node
+                    .value()
+                    .as_text()
+                    .is_some_and(|text| text.trim().is_empty())
+            {
+                continue;
+            }
+            let paragraph_id = *current_paragraph.get_or_insert_with(|| {
+                document
+                    .tree
+                    .get_mut(child)
+                    .unwrap()
+                    .insert_before(Node::Element(paragraph.clone()))
+                    .id()
+            });
+            document
+                .tree
+                .get_mut(paragraph_id)
+                .unwrap()
+                .append_id(child);
+        }
+    }
+    document.root_element().inner_html()
 }
 
 fn with_paragraph_indent(html: &str, enabled: bool) -> String {

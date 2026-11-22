@@ -1,6 +1,5 @@
 use crate::ui::components::{BundledIcon, bundled_icon};
 use crate::ui::i18n;
-use crate::ui::settings::SettingsPage;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, IconName, Sizable as _};
 use gpui_kit::*;
@@ -414,16 +413,7 @@ pub(in crate::ui) fn handle_pane_menu_event(
         }
         PaneMenuEvent::RefreshFeed(id) => this.refresh_one_feed(*id, cx),
         PaneMenuEvent::EditFeed(id) => this.begin_edit_feed(*id, window, cx),
-        PaneMenuEvent::RemoveFeed(id) => {
-            this.settings.open = true;
-            this.settings.select_page(SettingsPage::General);
-            this.sidebar.update(cx, |sidebar, cx| {
-                sidebar.pending_remove_feed = Some(*id);
-                cx.notify();
-            });
-            this.settings.theme_picker_open = false;
-            cx.notify();
-        }
+        PaneMenuEvent::RemoveFeed(id) => this.confirm_remove_feed(*id, window, cx),
         PaneMenuEvent::ToggleFolderCollapsed(folder) => this.toggle_folder_collapsed(folder, cx),
         PaneMenuEvent::SetFolderIcon { folder, icon } => this.set_folder_icon(folder, icon, cx),
         PaneMenuEvent::MoveFolder { folder, delta } => {

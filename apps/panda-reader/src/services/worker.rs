@@ -132,7 +132,7 @@ impl AppServices {
                     let writer = match DbWriter::start(path.clone()) {
                         Ok(writer) => writer,
                         Err(error) => {
-                            eprintln!("could not start Panda Reader database writer: {error:#}");
+                            eprintln!("could not start Readers database writer: {error:#}");
                             return;
                         }
                     };
@@ -196,7 +196,7 @@ impl AppServices {
                     }
                 });
             })
-            .expect("failed to start Panda Reader services thread");
+            .expect("failed to start Readers services thread");
         Self {
             sender,
             workspace,
@@ -214,11 +214,11 @@ impl AppServices {
             let (command, message) = match error {
                 mpsc::error::TrySendError::Full(command) => (
                     command,
-                    "Panda Reader is busy; the command queue is full".to_owned(),
+                    "Readers is busy; the command queue is full".to_owned(),
                 ),
                 mpsc::error::TrySendError::Closed(command) => (
                     command,
-                    "Panda Reader background services are unavailable".to_owned(),
+                    "Readers background services are unavailable".to_owned(),
                 ),
             };
             command.command.reject(message);
@@ -460,7 +460,7 @@ pub(super) fn install_community_plugin(
             let app_version = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
             if semver::Version::parse(&plugin.min_app_version)? > app_version {
                 bail!(
-                    "{} requires Panda Reader {}, but this app is {}",
+                    "{} requires Readers {}, but this app is {}",
                     plugin.name,
                     plugin.min_app_version,
                     app_version

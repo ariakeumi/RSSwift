@@ -23,4 +23,5 @@ pub(crate) use command::TitleTranslationInput;
 pub(crate) use command::TitleTranslationStatus;
 #[allow(unused_imports)]
 pub(crate) use diagnostics::{redact_diagnostic_message, write_sync_summary_log};
+pub use sync::SyncProgress;
 pub use worker::AppServices;

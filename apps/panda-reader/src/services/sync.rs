@@ -8,7 +8,29 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
+
+/// Work actually reached by a refresh, independent of the UI language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncProgress {
+    Starting,
+    Connecting,
+    RequestingRefresh,
+    FetchingFeeds,
+    UploadingChanges,
+    FetchingArticles { received: usize },
+    SavingArticles { received: usize },
+    RefreshingFeeds { completed: usize, total: usize },
+    Finishing,
+}
+
+type ProgressSender = Option<watch::Sender<SyncProgress>>;
+
+fn report_progress(progress: &ProgressSender, value: SyncProgress) {
+    if let Some(progress) = progress {
+        progress.send_replace(value);
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct SyncOutcome {
@@ -36,6 +58,7 @@ fn sync_log(
 pub(super) fn refresh_feed(
     workspace: String,
     id: i64,
+    progress: ProgressSender,
     reply: oneshot::Sender<Result<usize, String>>,
     state: &WorkerState,
 ) {
@@ -46,6 +69,7 @@ pub(super) fn refresh_feed(
     let detailed_logging = state.detailed_sync_logging.clone();
     background_job(reply, move |runtime| {
         let started = Instant::now();
+        report_progress(&progress, SyncProgress::Connecting);
         let result = (|| {
             if let (Some(kind), Some(config)) = (provider, config) {
                 let remote = match ProviderClient::new(kind, &config) {
@@ -67,6 +91,7 @@ pub(super) fn refresh_feed(
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| "Provider feed has no remote ID".to_owned())?;
                 let started = Instant::now();
+                report_progress(&progress, SyncProgress::RequestingRefresh);
                 if let Err(error) = runtime.block_on(remote.refresh_feed(input)) {
                     let message = format!("{} single-feed refresh failed: {error:#}", kind.key());
                     sync_log(
@@ -97,11 +122,19 @@ pub(super) fn refresh_feed(
                     kind,
                     &detailed_logging,
                     runtime,
+                    &progress,
                 )
                 .map(|outcome| outcome.saved)
             } else if provider.is_some() {
                 Err("Connect the selected provider before syncing".into())
             } else {
+                report_progress(
+                    &progress,
+                    SyncProgress::RefreshingFeeds {
+                        completed: 0,
+                        total: 1,
+                    },
+                );
                 let input = Store::open_read_workspace(&path, &workspace)
                     .and_then(|store| store.local_feed_refresh_input(id))
                     .map_err(|e| e.to_string())?;
@@ -118,14 +151,22 @@ pub(super) fn refresh_feed(
                             &input.url, fetched, &revisions,
                         )
                         .map_err(|error| error.to_string())?;
-                        database.write(workspace, move |store| {
+                        let result = database.write(workspace, move |store| {
                             let update = store.persist_prepared_feed(
                                 &input.url,
                                 Some(input.id),
                                 prepared,
                             )?;
                             Ok(usize::from(update.feed_changed))
-                        })
+                        });
+                        report_progress(
+                            &progress,
+                            SyncProgress::RefreshingFeeds {
+                                completed: 1,
+                                total: 1,
+                            },
+                        );
+                        result
                     }
                     Err(error) => {
                         let message = error.to_string();
@@ -167,6 +208,7 @@ pub(super) fn refresh_feed(
 pub(super) fn refresh(
     workspace: String,
     force: bool,
+    progress: ProgressSender,
     reply: oneshot::Sender<Result<usize, String>>,
     state: &WorkerState,
 ) {
@@ -178,6 +220,7 @@ pub(super) fn refresh(
     let detailed_logging = state.detailed_sync_logging.clone();
     background_job(reply, move |runtime| {
         let started = Instant::now();
+        report_progress(&progress, SyncProgress::Connecting);
         sync_log(
             &path,
             &detailed_logging,
@@ -204,6 +247,7 @@ pub(super) fn refresh(
                 }
             };
             if force {
+                report_progress(&progress, SyncProgress::RequestingRefresh);
                 let refresh_started = Instant::now();
                 if let Err(error) = runtime.block_on(remote.refresh_all()) {
                     let message = format!("{} refresh-all request failed: {error:#}", kind.key());
@@ -247,11 +291,12 @@ pub(super) fn refresh(
                 kind,
                 &detailed_logging,
                 runtime,
+                &progress,
             )
         } else if provider.is_some() {
             Err("Connect the selected provider before syncing".into())
         } else {
-            refresh_local_feeds(&path, &workspace, &database, runtime, force)
+            refresh_local_feeds(&path, &workspace, &database, runtime, force, &progress)
         };
         if let Ok(outcome) = &result {
             let mut cache = RenderCache::lock(&cache);
@@ -293,10 +338,19 @@ fn refresh_local_feeds(
     database: &DbWriter,
     runtime: &tokio::runtime::Runtime,
     force: bool,
+    progress: &ProgressSender,
 ) -> Result<SyncOutcome, String> {
     let feeds = Store::open_read_workspace(path, workspace)
         .and_then(|store| store.local_feeds_to_refresh())
         .map_err(|error| error.to_string())?;
+    let total = feeds.len();
+    report_progress(
+        progress,
+        SyncProgress::RefreshingFeeds {
+            completed: 0,
+            total,
+        },
+    );
     let (outcome, failures) = runtime.block_on(async {
         let semaphore = Arc::new(tokio::sync::Semaphore::new(8));
         let mut tasks = tokio::task::JoinSet::new();
@@ -323,6 +377,7 @@ fn refresh_local_feeds(
         }
         let mut outcome = SyncOutcome::default();
         let mut failures = Vec::new();
+        let mut completed = 0;
         while let Some(result) = tasks.join_next().await {
             let (feed, result) =
                 result.map_err(|error| format!("Feed refresh task failed: {error}"))??;
@@ -368,6 +423,8 @@ fn refresh_local_feeds(
                     failures.push(format!("{}: {message}", feed.url));
                 }
             }
+            completed += 1;
+            report_progress(progress, SyncProgress::RefreshingFeeds { completed, total });
         }
         Ok::<_, String>((outcome, failures))
     })?;
@@ -388,6 +445,7 @@ pub(super) fn sync_provider(
     kind: ProviderKind,
     detailed_logging: &AtomicBool,
     runtime: &tokio::runtime::Runtime,
+    progress: &ProgressSender,
 ) -> Result<SyncOutcome, String> {
     runtime.block_on(sync_provider_async(
         path,
@@ -396,6 +454,7 @@ pub(super) fn sync_provider(
         remote,
         kind,
         detailed_logging,
+        progress,
     ))
 }
 
@@ -406,12 +465,14 @@ async fn sync_provider_async(
     remote: &ProviderClient,
     kind: ProviderKind,
     detailed_logging: &AtomicBool,
+    progress: &ProgressSender,
 ) -> Result<SyncOutcome, String> {
     // Account detection, staging writes, pagination, and promotion must form one
     // serialized operation: every sync for this workspace shares one staging slot.
     let remote_lock = remote_mark_lock(workspace);
     let _guard = remote_lock.lock().await;
 
+    report_progress(progress, SyncProgress::Connecting);
     let stage_started = Instant::now();
     let identity = match remote.identity().await {
         Ok(identity) => identity,
@@ -439,6 +500,7 @@ async fn sync_provider_async(
         ),
     );
     let stage_started = Instant::now();
+    report_progress(progress, SyncProgress::FetchingFeeds);
     let feeds = match remote.feeds().await {
         Ok(feeds) => feeds,
         Err(error) => {
@@ -536,6 +598,7 @@ async fn sync_provider_async(
         .map_err(|e| e.to_string())?;
 
     if !reset {
+        report_progress(progress, SyncProgress::UploadingChanges);
         flush_remote_marks(path, workspace, database, remote).await?;
     }
 
@@ -548,9 +611,11 @@ async fn sync_provider_async(
     let mut outcome = SyncOutcome::default();
     let mut full_sync = matches!(mode, SyncMode::Initial | SyncMode::Reconcile);
     let mut page_number = 0usize;
+    let mut received = 0usize;
     loop {
         page_number += 1;
         let page_started = Instant::now();
+        report_progress(progress, SyncProgress::FetchingArticles { received });
         let page = match remote.entries_page(mode, cursor.as_ref()).await {
             Ok(page) => page,
             Err(error) => {
@@ -573,6 +638,8 @@ async fn sync_provider_async(
                 page_started.elapsed().as_millis()
             ),
         );
+        received += page.entries.len();
+        report_progress(progress, SyncProgress::SavingArticles { received });
         full_sync |= page.full_sync;
         let next_cursor = page.next_cursor.clone();
         let cursor_for_write = next_cursor.clone();
@@ -622,6 +689,7 @@ async fn sync_provider_async(
         }
         cursor = next_cursor;
     }
+    report_progress(progress, SyncProgress::Finishing);
     if reset {
         let staging_workspace = staging_workspace.to_owned();
         database

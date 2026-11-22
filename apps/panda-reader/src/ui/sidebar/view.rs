@@ -457,14 +457,9 @@ impl Sidebar {
             .when(!cfg!(target_os = "macos"), |view| view.border_r_1())
             .border_color(cx.theme().sidebar_border)
             .when(cfg!(target_os = "macos"), |view| {
-                let source = match self.library_source {
-                    LibrarySource::Local => "Reader",
-                    LibrarySource::Miniflux => "Miniflux",
-                    LibrarySource::FreshRss => "FreshRSS",
-                };
-                let refreshed = if is_refreshing {
-                    crate::ui::i18n::text(language, "Syncing…").to_owned()
-                } else {
+                let sync_status = self.sync_status_label();
+                let sync_failed = sync_status.is_some() && self.sync_failed;
+                let refreshed = sync_status.unwrap_or_else(|| {
                     self.last_refresh_at
                         .as_deref()
                         .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
@@ -475,54 +470,106 @@ impl Sidebar {
                         })
                         .map(|time| crate::ui::i18n::format(language, "Last refresh: {}", time))
                         .unwrap_or_else(|| crate::ui::i18n::text(language, "Feeds").to_owned())
-                };
+                });
                 view.child(
                     v_flex()
-                        .px_5()
-                        .pt_4()
-                        .pb_4()
-                        .gap_1()
-                        .child(div().text_size(px(30.)).font_bold().child(source))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(refreshed),
+                        .flex_shrink_0()
+                        .px_2()
+                        .pt_2()
+                        .pb_3()
+                        .gap(px(2.))
+                        .children(
+                            [
+                                (
+                                    "sidebar-scope-unread",
+                                    Scope::Unread,
+                                    BundledIcon::CircleFill,
+                                    "Unread",
+                                ),
+                                (
+                                    "sidebar-scope-all",
+                                    Scope::All,
+                                    BundledIcon::ListFlat,
+                                    "All",
+                                ),
+                                (
+                                    "sidebar-scope-starred",
+                                    Scope::Starred,
+                                    BundledIcon::Star,
+                                    "Starred",
+                                ),
+                            ]
+                            .into_iter()
+                            .map(|(id, scope, icon, label)| {
+                                let selected = self.selected_scope == scope
+                                    || (scope == Scope::Unread && self.selected_scope.is_unread());
+                                h_flex()
+                                    .id(id)
+                                    .role(Role::Button)
+                                    .aria_label(crate::ui::i18n::text(language, label))
+                                    .aria_selected(selected)
+                                    .w_full()
+                                    .h(px(40.))
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .px_2()
+                                    .gap_2()
+                                    .rounded(cx.theme().radius)
+                                    .bg(if selected {
+                                        cx.theme().sidebar_accent
+                                    } else {
+                                        transparent_black()
+                                    })
+                                    .hover(|row| row.bg(cx.theme().sidebar_accent))
+                                    .text_color(if selected {
+                                        cx.theme().sidebar_accent_foreground
+                                    } else {
+                                        sidebar_text
+                                    })
+                                    .text_size(px(15.))
+                                    .cursor_pointer()
+                                    .child(
+                                        div()
+                                            .size(px(20.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(bundled_icon(icon).small()),
+                                    )
+                                    .child(crate::ui::i18n::text(language, label))
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        cx.emit(SidebarEvent::SelectScope(scope.clone()));
+                                    }))
+                            }),
                         ),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .px_4()
+                        .pb_3()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(cx.theme().muted_foreground)
+                        .when(sync_failed, |label| label.text_color(cx.theme().danger))
+                        .child(refreshed),
                 )
             })
             .when(!cfg!(target_os = "macos"), |view| {
                 view.child(div().h(px(8.)))
             })
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .px_4()
-                    .pt(if cfg!(target_os = "macos") {
-                        px(14.)
-                    } else {
-                        px(16.)
-                    })
-                    .pb(if cfg!(target_os = "macos") {
-                        px(12.)
-                    } else {
-                        px(4.)
-                    })
-                    .text_size(px(if cfg!(target_os = "macos") { 17. } else { 12. }))
-                    .when(cfg!(target_os = "macos"), |row| row.font_bold())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(crate::ui::i18n::text(
-                        language,
-                        if cfg!(target_os = "macos") {
-                            "Folders"
-                        } else {
-                            "Feeds"
-                        },
-                    ))
-                    .when(!cfg!(target_os = "macos"), |row| {
-                        row.child(
+            .when(!cfg!(target_os = "macos"), |view| {
+                view.child(
+                    h_flex()
+                        .items_center()
+                        .justify_between()
+                        .px_4()
+                        .pt_4()
+                        .pb_1()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(crate::ui::i18n::text(language, "Feeds"))
+                        .child(
                             Button::new("refresh")
                                 .small()
                                 .ghost()
@@ -538,9 +585,9 @@ impl Sidebar {
                                         cx.emit(SidebarEvent::Refresh { force });
                                     });
                                 }),
-                        )
-                    }),
-            )
+                        ),
+                )
+            })
             .child(
                 div()
                     .id("feed-list-scroll")

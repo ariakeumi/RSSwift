@@ -590,7 +590,7 @@ impl ReaderWindow {
         cx.spawn(async move |_, cx| {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_file_name(&item.archive_name)
-                .add_filter(i18n::text(language, "Reader backup"), &["pdbk", "age"])
+                .add_filter(i18n::text(language, "Readers backup"), &["pdbk", "age"])
                 .save_file()
                 .await
             else {
@@ -701,7 +701,7 @@ impl ReaderWindow {
                 let result = stage_full_restore(&data_dir, archive);
                 let _ = weak.update(cx, |this, cx| match result {
                     Ok(()) => this.set_backup_flash(
-                        "Full backup staged. Restart Reader to complete the restore.",
+                        "Full backup staged. Restart Readers to complete the restore.",
                         cx,
                     ),
                     Err(error) => this.set_backup_error(
@@ -915,7 +915,7 @@ impl ReaderWindow {
         cx.spawn(async move |_, cx| {
             let suggested = panda_backup::suggested_filename(mode);
             let dialog = rfd::AsyncFileDialog::new().set_file_name(&suggested);
-            let dialog = dialog.add_filter(i18n::text(language, "Reader backup"), &["pdbk"]);
+            let dialog = dialog.add_filter(i18n::text(language, "Readers backup"), &["pdbk"]);
             let Some(file) = dialog.save_file().await
             else {
                 let _ = weak.update(cx, |this, cx| {
@@ -1006,7 +1006,7 @@ impl ReaderWindow {
         cx.spawn(async move |_, cx| {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .add_filter(
-                    i18n::text(language, "Reader backup"),
+                    i18n::text(language, "Readers backup"),
                     &["pdbk", "prbackup", "age"],
                 )
                 .pick_file()
@@ -1147,7 +1147,7 @@ impl ReaderWindow {
                 let _ = weak.update(cx, |this, cx| {
                     match result {
                         Ok(()) => this.set_backup_flash(
-                            "Full backup validated and staged. Restart Reader to complete the restore.",
+                            "Full backup validated and staged. Restart Readers to complete the restore.",
                             cx,
                         ),
                         Err(error) => this.set_backup_error(
@@ -1247,7 +1247,7 @@ impl ReaderWindow {
 
 fn restore_confirmation(window: &mut Window, language: i18n::Language) -> rfd::AsyncMessageDialog {
     rfd::AsyncMessageDialog::new()
-        .set_title(i18n::text(language, "Confirm Reader backup restore"))
+        .set_title(i18n::text(language, "Confirm Readers backup restore"))
         .set_description(i18n::text(language, "Configuration-only backups merge Local subscriptions and preferences while keeping existing articles and reading state. Full backups replace the entire library after restart. Continue with restore?"))
         .set_level(rfd::MessageLevel::Warning)
         .set_buttons(rfd::MessageButtons::YesNo)
@@ -1260,7 +1260,7 @@ fn stage_full_restore(
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         !data_dir.join("restore-ready").exists(),
-        "a Full restore is already staged; restart Reader first"
+        "a Full restore is already staged; restart Readers first"
     );
     let database = archive
         .database
@@ -1272,7 +1272,7 @@ fn stage_full_restore(
         .context("Full backup schema version is missing")?;
     anyhow::ensure!(
         version <= panda_store::CURRENT_SCHEMA_VERSION,
-        "backup database was created by a newer Reader version"
+        "backup database was created by a newer Readers version"
     );
     let db_temp = tempfile::NamedTempFile::new_in(data_dir)?;
     std::fs::copy(database, db_temp.path())?;

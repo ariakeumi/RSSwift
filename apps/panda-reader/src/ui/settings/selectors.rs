@@ -228,6 +228,7 @@ impl SearchableListItem for TranslatorProvider {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ui) enum SettingsPage {
     General,
+    Subscriptions,
     Appearance,
     Reading,
     Keyboard,

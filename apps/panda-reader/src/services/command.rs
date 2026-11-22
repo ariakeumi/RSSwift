@@ -123,15 +123,23 @@ pub enum Command {
         enabled: bool,
         reply: oneshot::Sender<Result<(), String>>,
     },
+    SetFeedReadingSetting {
+        id: i64,
+        setting: panda_core::FeedReadingSetting,
+        enabled: bool,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
     ResetTitleTranslationCutoffs {
         reply: oneshot::Sender<Result<(), String>>,
     },
     RefreshFeed {
         id: i64,
+        progress: Option<tokio::sync::watch::Sender<super::SyncProgress>>,
         reply: oneshot::Sender<Result<usize, String>>,
     },
     Refresh {
         force: bool,
+        progress: Option<tokio::sync::watch::Sender<super::SyncProgress>>,
         reply: oneshot::Sender<Result<usize, String>>,
     },
     Mark {
@@ -211,6 +219,7 @@ impl Command {
             | Self::RemoveFeed { reply, .. }
             | Self::UpdateFeed { reply, .. }
             | Self::SetFeedAutoTranslateTitles { reply, .. }
+            | Self::SetFeedReadingSetting { reply, .. }
             | Self::ResetTitleTranslationCutoffs { reply }
             | Self::Mark { reply, .. }
             | Self::Extract { reply, .. } => {

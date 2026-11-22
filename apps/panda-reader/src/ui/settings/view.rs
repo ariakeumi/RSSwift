@@ -19,6 +19,9 @@ impl Settings {
     ) -> impl IntoElement {
         let page = match self.page {
             SettingsPage::General => self.render_general_settings(owner, cx).into_any_element(),
+            SettingsPage::Subscriptions => self
+                .render_subscriptions_settings(owner, cx)
+                .into_any_element(),
             SettingsPage::Developer => self.render_developer_settings(owner, cx).into_any_element(),
             SettingsPage::Appearance => self
                 .render_appearance_settings(owner, cx)
@@ -34,6 +37,7 @@ impl Settings {
         };
         let scroll_id = match self.page {
             SettingsPage::General => "settings-scroll-general",
+            SettingsPage::Subscriptions => "settings-scroll-subscriptions",
             SettingsPage::Developer => "settings-scroll-developer",
             SettingsPage::Appearance => "settings-scroll-appearance",
             SettingsPage::Reading => "settings-scroll-reading",
@@ -91,12 +95,10 @@ impl Settings {
                                     div()
                                         .text_sm()
                                         .font_semibold()
-                                        .child(owner.t("Back to Reader")),
+                                        .child(owner.t("Back to Readers")),
                                 )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.settings.open = false;
-                                    this.settings.theme_picker_open = false;
-                                    cx.notify();
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.close_settings(window, cx);
                                 })),
                         )
                     })
@@ -120,6 +122,14 @@ impl Settings {
                                 "General",
                                 bundled_icon(BundledIcon::Settings),
                                 SettingsPage::General,
+                                cx,
+                            ))
+                            .child(self.settings_nav_row(
+                                owner,
+                                "settings-subscriptions",
+                                "Subscriptions",
+                                Icon::new(IconName::BookOpen),
+                                SettingsPage::Subscriptions,
                                 cx,
                             ))
                             .child(self.settings_nav_row(
@@ -198,7 +208,7 @@ impl Settings {
                             } else {
                                 cx.theme().muted_foreground
                             })
-                            .child(format!("Reader · {build_label}")),
+                            .child(format!("Readers · {build_label}")),
                     ),
             )
             .child(

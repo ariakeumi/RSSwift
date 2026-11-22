@@ -29,6 +29,7 @@ pub(super) fn add_feed(
                 kind,
                 &detailed_logging,
                 runtime,
+                &None,
             )
             .map(|_| ())?;
         } else if provider.is_some() {
@@ -125,6 +126,22 @@ pub(super) fn set_feed_auto_translate_titles(
     });
 }
 
+pub(super) fn set_feed_reading_setting(
+    workspace: String,
+    id: i64,
+    setting: panda_core::FeedReadingSetting,
+    enabled: bool,
+    reply: oneshot::Sender<Result<(), String>>,
+    state: &WorkerState,
+) {
+    let database = state.database.clone();
+    job(reply, move |_| {
+        database.write(workspace, move |store| {
+            store.set_feed_reading_setting(id, setting, enabled)
+        })
+    });
+}
+
 pub(super) fn reset_title_translation_cutoffs(
     workspace: String,
     reply: oneshot::Sender<Result<(), String>>,
@@ -163,6 +180,7 @@ pub(super) fn import_opml(
                 kind,
                 &detailed_logging,
                 runtime,
+                &None,
             )
             .map(|outcome| outcome.saved)
         } else if provider.is_some() {
