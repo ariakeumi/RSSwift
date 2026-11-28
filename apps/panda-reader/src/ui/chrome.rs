@@ -111,6 +111,8 @@ impl ReaderWindow {
                     }))
                     .gap_2()
                     .bg(settings_sidebar_color())
+                    .border_r_1()
+                    .border_color(cx.theme().sidebar_border)
                     .text_color(rgb(0xe6e7e7))
                     .child(
                         Button::new("mac-settings-close")
@@ -139,6 +141,7 @@ impl ReaderWindow {
                 div()
                     .flex_1()
                     .h_full()
+                    .bg(cx.theme().background)
                     .flex()
                     .items_center()
                     .justify_center()
