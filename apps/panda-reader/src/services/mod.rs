@@ -16,6 +16,11 @@ mod task_coordinator;
 mod worker;
 
 pub(crate) use articles::fetch::ArticleFetchNetwork;
+#[cfg(target_os = "macos")]
+pub(crate) use articles::{
+    content::{TRANSLATION_MARKER_END, TRANSLATION_MARKER_START},
+    fetch::fetch_reader_image,
+};
 pub use command::Command;
 #[allow(unused_imports)]
 pub(crate) use command::TitleTranslationInput;

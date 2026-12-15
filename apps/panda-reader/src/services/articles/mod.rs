@@ -1,5 +1,5 @@
 pub(super) mod cache;
-mod content;
+pub(super) mod content;
 pub(crate) mod fetch;
 
 use super::command::{TitleTranslationInput, TitleTranslationOutcome, TitleTranslationStatus};

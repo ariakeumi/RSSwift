@@ -57,6 +57,9 @@ assets=()
 if asset="$(emit_asset "windows-x86_64-setup" "panda-reader-${version}-windows-x86_64-setup.exe")"; then
   assets+=("${asset}")
 fi
+if asset="$(emit_asset "macos27-arm64-zip" "panda-reader-${version}-macos27-arm64.zip")"; then
+  assets+=("${asset}")
+fi
 if asset="$(emit_asset "macos-arm64-zip" "panda-reader-${version}-macos-arm64.zip")"; then
   assets+=("${asset}")
 fi

@@ -17,7 +17,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use super::selectors::{
     ArticleListFontOption, ArticleNetworkModeOption, BackupModeOption, BackupTargetOption,
-    LanguageOption, LogRetentionOption, SettingsPage, TranslatorProvider,
+    LanguageOption, LibrarySourceOption, LogRetentionOption, SettingsPage, TranslatorProvider,
 };
 
 pub(in crate::ui) struct Settings {
@@ -27,6 +27,7 @@ pub(in crate::ui) struct Settings {
     pub(in crate::ui) provider_username_input: Entity<InputState>,
     pub(in crate::ui) provider_secret_input: Entity<InputState>,
     pub(in crate::ui) added_feeds_search_input: Entity<InputState>,
+    pub(super) shortcut_search_input: Entity<InputState>,
     pub(in crate::ui) share_template_input: Entity<InputState>,
     pub(in crate::ui) article_list_font_select:
         Entity<SelectState<SearchableVec<ArticleListFontOption>>>,
@@ -41,7 +42,7 @@ pub(in crate::ui) struct Settings {
         Entity<SelectState<SearchableVec<ArticleNetworkModeOption>>>,
     pub(in crate::ui) article_proxy_input: Entity<InputState>,
     pub(in crate::ui) trusted_fake_ip_ranges_input: Entity<TextareaState>,
-    pub(in crate::ui) upstream_select: Entity<SelectState<SearchableVec<LibrarySource>>>,
+    pub(in crate::ui) upstream_select: Entity<SelectState<SearchableVec<LibrarySourceOption>>>,
     pub(in crate::ui) azure_key_input: Entity<InputState>,
     pub(in crate::ui) azure_region_input: Entity<InputState>,
     pub(in crate::ui) volcengine_ak_input: Entity<InputState>,
@@ -308,6 +309,10 @@ impl Settings {
         let added_feeds_search_placeholder = i18n::text(preferences.language, "Search added feeds");
         let added_feeds_search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder(added_feeds_search_placeholder));
+        let shortcut_search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(i18n::text(preferences.language, "Search commands"))
+        });
         let share_template_input = cx.new(|cx| {
             InputState::new(window, cx).default_value(preferences.share_template.as_str())
         });
@@ -370,7 +375,7 @@ impl Settings {
         });
         let upstream_select = cx.new(|cx| {
             SelectState::new(
-                SearchableVec::new(LibrarySource::ALL.to_vec()),
+                SearchableVec::new(LibrarySourceOption::all(preferences.language)),
                 Some(IndexPath::new(library_source.index())),
                 window,
                 cx,
@@ -486,6 +491,17 @@ impl Settings {
         });
         let added_feeds_search_for_events = added_feeds_search_input.clone();
         let mut _subscriptions = Vec::new();
+        _subscriptions.push(cx.subscribe_in(
+            &shortcut_search_input,
+            window,
+            |this, _, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.settings.recording_shortcut = None;
+                    this.settings.shortcut_error = None;
+                    cx.notify();
+                }
+            },
+        ));
         _subscriptions.push(cx.subscribe_in(
             &added_feeds_search_input,
             window,
@@ -669,6 +685,7 @@ impl Settings {
                     });
                     this.sidebar.update(cx, |sidebar, cx| {
                         sidebar.feeds.clear();
+                        sidebar.feeds_source = None;
                         cx.notify();
                     });
                     this.load_snapshot(cx);
@@ -682,6 +699,7 @@ impl Settings {
             provider_username_input,
             provider_secret_input,
             added_feeds_search_input,
+            shortcut_search_input,
             share_template_input,
             article_list_font_select,
             language_select,

@@ -1,4 +1,4 @@
-#[path = "../src/ui/quote_poster.rs"]
+#[path = "../src/app/quote_poster.rs"]
 mod quote_poster;
 
 #[test]

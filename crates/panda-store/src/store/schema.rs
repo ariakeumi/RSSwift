@@ -477,6 +477,21 @@ impl Store {
             )?;
             connection.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
         }
+        if schema_version < 9 {
+            ensure_column(
+                &connection,
+                "remote_state",
+                "last_reading_state_sync_at",
+                "TEXT",
+            )?;
+            connection.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
+        }
+        // Look up a sync page by remote ID across feeds. The unique index
+        // starts with feed_id and requires probing every feed for each ID.
+        connection.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_articles_revision_lookup ON articles(remote_id)
+             WHERE remote_id IS NOT NULL AND remote_content_hash IS NOT NULL;",
+        )?;
         if schema_version < CURRENT_SCHEMA_VERSION {
             let integrity: String =
                 connection.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;

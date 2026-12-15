@@ -20,6 +20,7 @@ pub enum SyncProgress {
     UploadingChanges,
     FetchingArticles { received: usize },
     SavingArticles { received: usize },
+    ReconcilingReadingState,
     RefreshingFeeds { completed: usize, total: usize },
     Finishing,
 }
@@ -119,10 +120,10 @@ pub(super) fn refresh_feed(
                     &workspace,
                     &database,
                     &remote,
-                    kind,
                     &detailed_logging,
                     runtime,
                     &progress,
+                    false,
                 )
                 .map(|outcome| outcome.saved)
             } else if provider.is_some() {
@@ -246,7 +247,7 @@ pub(super) fn refresh(
                     return Err(message);
                 }
             };
-            if force {
+            if force && kind != ProviderKind::FreshRss {
                 report_progress(&progress, SyncProgress::RequestingRefresh);
                 let refresh_started = Instant::now();
                 if let Err(error) = runtime.block_on(remote.refresh_all()) {
@@ -271,7 +272,7 @@ pub(super) fn refresh(
                         refresh_started.elapsed().as_millis()
                     ),
                 );
-            } else {
+            } else if !force {
                 sync_log(
                     &path,
                     &detailed_logging,
@@ -288,10 +289,10 @@ pub(super) fn refresh(
                 &workspace,
                 &database,
                 &remote,
-                kind,
                 &detailed_logging,
                 runtime,
                 &progress,
+                force && kind == ProviderKind::FreshRss,
             )
         } else if provider.is_some() {
             Err("Connect the selected provider before syncing".into())
@@ -442,19 +443,19 @@ pub(super) fn sync_provider(
     workspace: &str,
     database: &DbWriter,
     remote: &ProviderClient,
-    kind: ProviderKind,
     detailed_logging: &AtomicBool,
     runtime: &tokio::runtime::Runtime,
     progress: &ProgressSender,
+    full_sync_requested: bool,
 ) -> Result<SyncOutcome, String> {
     runtime.block_on(sync_provider_async(
         path,
         workspace,
         database,
         remote,
-        kind,
         detailed_logging,
         progress,
+        full_sync_requested,
     ))
 }
 
@@ -463,14 +464,18 @@ async fn sync_provider_async(
     workspace: &str,
     database: &DbWriter,
     remote: &ProviderClient,
-    kind: ProviderKind,
     detailed_logging: &AtomicBool,
     progress: &ProgressSender,
+    full_sync_requested: bool,
 ) -> Result<SyncOutcome, String> {
     // Account detection, staging writes, pagination, and promotion must form one
     // serialized operation: every sync for this workspace shares one staging slot.
     let remote_lock = remote_mark_lock(workspace);
     let _guard = remote_lock.lock().await;
+    let kind = match remote {
+        ProviderClient::FreshRss(_) => ProviderKind::FreshRss,
+        ProviderClient::Miniflux(_) => ProviderKind::Miniflux,
+    };
 
     report_progress(progress, SyncProgress::Connecting);
     let stage_started = Instant::now();
@@ -543,11 +548,16 @@ async fn sync_provider_async(
     } else {
         workspace
     };
-    let cursor = if reset {
-        None
-    } else {
-        prior.as_ref().and_then(|state| state.cursor.clone())
-    };
+    let mut cursor = prior
+        .as_ref()
+        .filter(|_| !reset)
+        .and_then(|state| state.cursor.clone());
+    let resumable_mode = cursor
+        .as_ref()
+        .and_then(|cursor| remote.resumable_sync_mode(cursor));
+    if resumable_mode.is_none() {
+        cursor = None;
+    }
     let full_sync_at = if reset {
         None
     } else {
@@ -555,20 +565,12 @@ async fn sync_provider_async(
             .as_ref()
             .and_then(|state| state.last_full_sync_at.clone())
     };
-    let last_full_sync = full_sync_at
-        .as_deref()
-        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-        .map(|value| value.with_timezone(&chrono::Utc));
-    let mode = if reset || prior.is_none() || cursor.is_none() {
-        SyncMode::Initial
-    } else if !remote.capabilities().incremental_sync
-        || last_full_sync
-            .is_none_or(|last| chrono::Utc::now().signed_duration_since(last).num_days() >= 7)
-    {
-        SyncMode::Reconcile
-    } else {
-        SyncMode::Incremental
-    };
+    let mode = provider_sync_mode(
+        remote,
+        resumable_mode,
+        full_sync_at.as_deref(),
+        full_sync_requested,
+    );
     sync_log(
         path,
         detailed_logging,
@@ -602,6 +604,11 @@ async fn sync_provider_async(
         flush_remote_marks(path, workspace, database, remote).await?;
     }
 
+    let feed_only_ids: Vec<_> = feeds
+        .iter()
+        .filter(|feed| feed.feed_only)
+        .map(|feed| feed.id)
+        .collect();
     let feed_ids = database
         .write(sync_workspace.to_owned(), move |store| {
             store.save_remote_feeds(&feeds, kind)
@@ -689,6 +696,36 @@ async fn sync_provider_async(
         }
         cursor = next_cursor;
     }
+    if let ProviderClient::FreshRss(client) = remote {
+        // FreshRSS's article cursor tracks arrival time. Read changes on older
+        // articles need their own snapshot on every sync.
+        let reconcile_stars = mode == SyncMode::Incremental
+            && full_sync_at.as_deref().is_none_or(periodic_sync_due)
+            && prior
+                .as_ref()
+                .and_then(|state| state.last_reading_state_sync_at.as_deref())
+                .is_none_or(periodic_sync_due);
+        report_progress(progress, SyncProgress::ReconcilingReadingState);
+        let state = client
+            .reading_state(&feed_only_ids, reconcile_stars)
+            .await
+            .map_err(|error| format!("FreshRSS reading state sync failed: {error:#}"))?;
+        let saved = database.write(sync_workspace.to_owned(), move |store| {
+            store.reconcile_provider_reading_state(&state)
+        })?;
+        let count = saved.count;
+        outcome.merge(SyncOutcome {
+            saved: count,
+            changed_article_ids: saved.changed_article_ids,
+        });
+        sync_log(
+            path,
+            detailed_logging,
+            LogDetail::Detailed,
+            "INFO",
+            format!("FreshRSS reading state reconciled changed={count}"),
+        );
+    }
     report_progress(progress, SyncProgress::Finishing);
     if reset {
         let staging_workspace = staging_workspace.to_owned();
@@ -699,6 +736,32 @@ async fn sync_provider_async(
             .map_err(|error| error.to_string())?;
     }
     Ok(outcome)
+}
+
+fn provider_sync_mode(
+    remote: &ProviderClient,
+    resumable_mode: Option<SyncMode>,
+    last_full_sync: Option<&str>,
+    full_sync_requested: bool,
+) -> SyncMode {
+    if resumable_mode != Some(SyncMode::Incremental) {
+        return SyncMode::Initial;
+    }
+    if full_sync_requested
+        || !remote.capabilities().incremental_sync
+        || (matches!(remote, ProviderClient::Miniflux(_))
+            && last_full_sync.is_none_or(periodic_sync_due))
+    {
+        SyncMode::Reconcile
+    } else {
+        SyncMode::Incremental
+    }
+}
+
+fn periodic_sync_due(last_sync: &str) -> bool {
+    chrono::DateTime::parse_from_rfc3339(last_sync).map_or(true, |last| {
+        chrono::Utc::now().signed_duration_since(last).num_days() >= 7
+    })
 }
 
 async fn flush_remote_marks(
@@ -740,4 +803,41 @@ async fn flush_remote_marks(
             store.acknowledge_remote_marks(&pending).map(|_| ())
         })
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use panda_providers::ProviderSettings;
+
+    #[test]
+    fn stale_fresh_rss_checkpoint_only_requests_full_articles_on_demand() {
+        let remote = ProviderClient::new(
+            ProviderKind::FreshRss,
+            &ProviderSettings {
+                endpoint: "https://example.com/".into(),
+                username: "reader".into(),
+                secret: "password".into(),
+            },
+        )
+        .unwrap();
+        let old_full = Some("2000-01-01T00:00:00Z");
+        let checkpoint = Some(SyncMode::Incremental);
+        assert_eq!(
+            provider_sync_mode(&remote, checkpoint, old_full, false),
+            SyncMode::Incremental
+        );
+        assert_eq!(
+            provider_sync_mode(&remote, checkpoint, old_full, true),
+            SyncMode::Reconcile
+        );
+        assert_eq!(
+            provider_sync_mode(&remote, None, old_full, false),
+            SyncMode::Initial
+        );
+        assert_eq!(
+            provider_sync_mode(&remote, Some(SyncMode::Initial), old_full, false),
+            SyncMode::Initial
+        );
+    }
 }

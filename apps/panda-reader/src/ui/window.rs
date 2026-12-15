@@ -393,7 +393,6 @@ impl Render for ReaderWindow {
         let sidebar_source = self.settings.library_source;
         let sidebar_folder_order = self.preferences.folder_order.clone();
         let sidebar_collapsed_folders = self.preferences.collapsed_folders.clone();
-        let sidebar_folder_icons = self.preferences.folder_icons.clone();
         let sidebar_last_refresh = self.preferences.last_refresh_at.clone();
         let sidebar_presentation_changed = {
             let sidebar = self.sidebar.read(cx);
@@ -402,7 +401,6 @@ impl Render for ReaderWindow {
                 || sidebar.library_source != sidebar_source
                 || sidebar.folder_order != sidebar_folder_order
                 || sidebar.collapsed_folders != sidebar_collapsed_folders
-                || sidebar.folder_icons != sidebar_folder_icons
                 || sidebar.last_refresh_at != sidebar_last_refresh
         };
         if sidebar_presentation_changed {
@@ -412,7 +410,6 @@ impl Render for ReaderWindow {
                 sidebar.library_source = sidebar_source;
                 sidebar.folder_order = sidebar_folder_order;
                 sidebar.collapsed_folders = sidebar_collapsed_folders;
-                sidebar.folder_icons = sidebar_folder_icons;
                 sidebar.last_refresh_at = sidebar_last_refresh;
                 sidebar_cx.notify();
             });

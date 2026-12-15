@@ -1,5 +1,6 @@
 use super::{Settings, SettingsPage};
 use crate::ui::commands::keymap::{self, ShortcutGroup};
+use crate::ui::components::text_input;
 use crate::ui::{i18n, window::ReaderWindow};
 use gpui_kit::base::{Disableable as _, StyledExt as _};
 use gpui_kit::component::{
@@ -27,9 +28,11 @@ impl Settings {
                     .checked(owner.preferences.vim_navigation)
                     .accessibility_label(owner.t("Vim navigation"))
                     .on_change(cx.listener(|this, checked, _, cx| this.change_vim_navigation(*checked, cx)))))
-            .child(h_flex().gap_2().pb_3()
+            .child(h_flex().items_center().gap_2().pb_3()
+                .child(div().flex_1().min_w_0().child(text_input(&self.shortcut_search_input).cleanable(true)))
                 .child(Button::new("shortcuts-reset-all").small().secondary()
                     .label(owner.t("Restore defaults"))
+                    .disabled(owner.preferences.keyboard_shortcuts.is_empty())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.preferences.keyboard_shortcuts.clear();
                         this.settings.recording_shortcut = None;
@@ -55,7 +58,42 @@ impl Settings {
                     .child(error.clone()),
             );
         }
-        let shortcuts = keymap::shortcut_catalog();
+        let query = self
+            .shortcut_search_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_lowercase();
+        let shortcuts = keymap::shortcut_catalog()
+            .into_iter()
+            .filter_map(|shortcut| {
+                let raw = if shortcut.shadowed_by_custom_shortcut(&owner.preferences) {
+                    ""
+                } else {
+                    shortcut.effective(&owner.preferences.keyboard_shortcuts)
+                };
+                let unassigned = raw.is_empty();
+                let label = if unassigned {
+                    owner.t("Not assigned").to_owned()
+                } else {
+                    keymap::display_shortcut(raw)
+                };
+                (query.is_empty()
+                    || [shortcut.title, owner.t(shortcut.title), raw, label.as_str()]
+                        .iter()
+                        .any(|text| text.to_lowercase().contains(&query)))
+                .then_some((shortcut, unassigned, label))
+            })
+            .collect::<Vec<_>>();
+        if shortcuts.is_empty() {
+            return page.child(
+                div()
+                    .py_6()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(owner.t("No matching commands")),
+            );
+        }
         for group in [
             ShortcutGroup::Application,
             ShortcutGroup::Vim,
@@ -63,7 +101,10 @@ impl Settings {
             ShortcutGroup::Window,
             ShortcutGroup::Editing,
         ] {
-            if !shortcuts.iter().any(|shortcut| shortcut.group == group) {
+            if !shortcuts
+                .iter()
+                .any(|(shortcut, _, _)| shortcut.group == group)
+            {
                 continue;
             }
             page = page.child(
@@ -73,23 +114,19 @@ impl Settings {
                     .font_semibold()
                     .child(owner.t(group.title())),
             );
-            for shortcut in shortcuts.iter().filter(|shortcut| shortcut.group == group) {
+            for (shortcut, unassigned, label) in shortcuts
+                .iter()
+                .filter(|(shortcut, _, _)| shortcut.group == group)
+            {
                 let id = shortcut.id.clone();
                 let record_id = id.clone();
                 let clear_id = id.clone();
                 let reset_id = id.clone();
                 let recording = self.recording_shortcut.as_ref() == Some(&id);
-                let raw = if shortcut.shadowed_by_custom_shortcut(&owner.preferences) {
-                    ""
-                } else {
-                    shortcut.effective(&owner.preferences.keyboard_shortcuts)
-                };
                 let label = if recording {
                     owner.t("Press shortcut…").to_owned()
-                } else if raw.is_empty() {
-                    owner.t("Not assigned").to_owned()
                 } else {
-                    keymap::display_shortcut(raw)
+                    label.clone()
                 };
                 page = page.child(
                     h_flex()
@@ -126,7 +163,7 @@ impl Settings {
                                         .small()
                                         .ghost()
                                         .label(owner.t("Clear shortcut"))
-                                        .disabled(raw.is_empty())
+                                        .disabled(*unassigned)
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.set_keyboard_shortcut(&clear_id, "", cx);
                                         })),

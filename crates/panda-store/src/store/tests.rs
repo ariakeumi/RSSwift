@@ -732,6 +732,7 @@ fn miniflux_entries_keep_remote_state_and_local_later_flag() {
             id: 3,
             title: "技术".into(),
         }),
+        feed_only: false,
     };
     let ids = store
         .save_remote_feeds(&[remote_feed.clone()], ProviderKind::Miniflux)
@@ -1220,6 +1221,37 @@ fn article_pages_use_keyset_cursor() {
 }
 
 #[test]
+fn pagination_handles_tied_dates_and_missing_dates() {
+    let (_directory, store) = test_store();
+    store
+        .connection
+        .execute_batch(
+            "INSERT INTO feeds(id,feed_url,title) VALUES(1,'https://example.org','Feed');
+         INSERT INTO articles(id,feed_id,guid,title,published_at) VALUES
+         (1,1,'a','A',NULL), (2,1,'b','B','2026-01-02'), (3,1,'c','C',''),
+         (4,1,'d','D','2026-01-02'), (5,1,'e','E','2026-01-01'), (6,1,'f','F',NULL);",
+        )
+        .unwrap();
+    for scope in [Scope::All, Scope::UnreadFeed(1)] {
+        let mut cursor = None;
+        for id in [4, 2, 5, 6, 3, 1] {
+            let page = store
+                .snapshot(scope.clone(), "", 1, cursor.as_ref(), false)
+                .unwrap();
+            assert_eq!(page.articles[0].id, id);
+            cursor = Some(ArticleCursor::from_summary(&page.articles[0]));
+        }
+        assert!(
+            store
+                .snapshot(scope, "", 1, cursor.as_ref(), false)
+                .unwrap()
+                .articles
+                .is_empty()
+        );
+    }
+}
+
+#[test]
 fn opml_export_groups_subscriptions_by_folder() {
     let (_directory, store) = test_store();
     store
@@ -1693,6 +1725,7 @@ fn remote_content_revisions_for_ids_returns_only_requested_hashes() {
                 site_url: "https://example.com".into(),
                 language: None,
                 category: None,
+                feed_only: false,
             }],
             ProviderKind::Miniflux,
         )
@@ -1717,6 +1750,12 @@ fn remote_content_revisions_for_ids_returns_only_requested_hashes() {
     }
     transaction.commit().unwrap();
 
+    // Remote IDs are only meaningful in the active workspace.
+    store.connection.execute_batch(
+        "INSERT INTO feeds(feed_url,title,workspace) VALUES('https://other.org','Other','other');
+         INSERT INTO articles(feed_id,guid,title,remote_id,remote_content_hash)
+         SELECT id,'other','Other',999,'other-hash' FROM feeds WHERE workspace='other';"
+    ).unwrap();
     let revisions = store
         .remote_content_revisions_for_ids(&[3, 11, 999])
         .unwrap();
@@ -1724,8 +1763,95 @@ fn remote_content_revisions_for_ids_returns_only_requested_hashes() {
     assert_eq!(revisions.get(&3).map(String::as_str), Some("hash-3"));
     assert_eq!(revisions.get(&11).map(String::as_str), Some("hash-11"));
     assert!(!revisions.contains_key(&999));
+    store
+        .connection
+        .execute(
+            "INSERT INTO articles(feed_id,guid,title,remote_id,remote_content_hash)
+         VALUES(?1,'large','Large',?2,'large-hash')",
+            params![feed_id, i64::MAX],
+        )
+        .unwrap();
+    let mut batch = vec![3; 500];
+    batch.extend([3, i64::MAX]);
+    let revisions = store.remote_content_revisions_for_ids(&batch).unwrap();
+    assert_eq!(revisions.len(), 2);
+    assert_eq!(revisions[&i64::MAX], "large-hash");
+    assert_eq!(revisions[&3], "hash-3");
     assert_eq!(
         store.remote_content_revisions_for_ids(&[]).unwrap().len(),
+        0
+    );
+}
+
+#[test]
+fn fresh_rss_state_sync_updates_cached_articles_and_preserves_pending_marks() {
+    let (_directory, mut store) = test_store_for("provider:freshrss");
+    store
+        .begin_provider_sync(ProviderKind::FreshRss, "reader", None, None, false)
+        .unwrap();
+    store
+        .connection
+        .execute_batch(
+            "INSERT INTO feeds(id,feed_url,title,workspace,source)
+             VALUES(1,'https://example.com/rss','FreshRSS','provider:freshrss','freshrss'),
+                   (2,'https://example.com/rss','Local','local','local');
+         INSERT INTO articles(id,feed_id,guid,title,content_html,is_read,is_starred,remote_id)
+             VALUES(1,1,'one','One','<p>Body</p>',0,1,11),
+                   (2,1,'two','Two','',1,0,22),
+                   (3,1,'three','Three','',0,1,33),
+                   (4,1,'four','Four','',0,1,44),
+                   (5,2,'one','One','',0,1,11);",
+        )
+        .unwrap();
+    store.mark(4, MarkField::Read, true).unwrap();
+    let state = panda_providers::RemoteReadingState {
+        unread: [22, 44, 55].into(),
+        stars: Some(panda_providers::RemoteStarState {
+            visible: [11, 22, 44, 55].into(),
+            starred: [22, 55].into(),
+        }),
+    };
+    assert_eq!(
+        store
+            .reconcile_provider_reading_state(&state)
+            .unwrap()
+            .count,
+        4
+    );
+    let mut statement = store
+        .connection
+        .prepare("SELECT is_read,is_starred,content_html FROM articles ORDER BY id")
+        .unwrap();
+    let results: Vec<(bool, bool, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        results,
+        [
+            (true, false, "<p>Body</p>".into()),
+            (false, true, String::new()),
+            (true, true, String::new()),
+            (true, false, String::new()),
+            (false, true, String::new()),
+        ]
+    );
+    assert_eq!(store.pending_remote_marks().unwrap().len(), 1);
+    assert!(
+        store
+            .provider_sync_state()
+            .unwrap()
+            .unwrap()
+            .last_reading_state_sync_at
+            .is_some()
+    );
+    drop(statement);
+    assert_eq!(
+        store
+            .reconcile_provider_reading_state(&state)
+            .unwrap()
+            .count,
         0
     );
 }
@@ -1742,6 +1868,7 @@ fn save_prepared_remote_entries_reports_changed_article_ids() {
                 site_url: "https://example.com".into(),
                 language: None,
                 category: None,
+                feed_only: false,
             }],
             ProviderKind::Miniflux,
         )
@@ -1791,11 +1918,21 @@ fn save_prepared_remote_entries_reports_changed_article_ids() {
 
     mark_only.starred = true;
     let starred_status = store
-        .save_remote_entries(&[mark_only], &ids, ProviderKind::Miniflux)
+        .save_remote_entries(&[mark_only.clone()], &ids, ProviderKind::Miniflux)
         .unwrap();
     assert_eq!(starred_status.count, 1);
     assert_eq!(starred_status.changed_article_ids, vec![article_id]);
     assert!(store.article(article_id).unwrap().summary.is_starred);
+
+    store.mark(article_id, MarkField::Read, false).unwrap();
+    store.mark(article_id, MarkField::Starred, false).unwrap();
+    let stale_page = store
+        .save_remote_entries(&[mark_only], &ids, ProviderKind::Miniflux)
+        .unwrap();
+    assert_eq!(stale_page.count, 0);
+    let article = store.article(article_id).unwrap();
+    assert!(!article.summary.is_read);
+    assert!(!article.summary.is_starred);
 }
 
 #[test]
@@ -1814,6 +1951,7 @@ fn revisions_scale_compares_full_scan_vs_page_ids() {
                     site_url: "https://example.com".into(),
                     language: None,
                     category: None,
+                    feed_only: false,
                 }],
                 ProviderKind::Miniflux,
             )
@@ -2000,4 +2138,55 @@ fn feed_reading_settings_migrate_persist_and_stay_in_their_workspace() {
     assert_eq!(saved.feeds.len(), 1);
     assert_eq!(saved.feeds[0].auto_extract_full_text, None);
     assert!(saved.feeds[0].auto_translate);
+}
+
+#[test]
+#[ignore = "scale timing; run with --ignored --nocapture"]
+fn library_page_timings() {
+    let (_directory, store) = test_store();
+    store.connection.execute_batch(
+        "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<500)
+         INSERT INTO feeds(id,feed_url,title,folder) SELECT i,'https://example.org/'||i,'Feed','News' FROM ids;
+         WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<100000)
+         INSERT INTO articles(id,feed_id,guid,title,remote_id,remote_content_hash,published_at)
+         SELECT i,1+i%500,i,'Title',i,'hash',CASE WHEN i>50000 THEN datetime(i,'unixepoch') END FROM ids;"
+    ).unwrap();
+    let ids: Vec<_> = (99501..=100000).collect();
+    for case in ["first", "dated", "undated", "folder", "revisions"] {
+        let mut times = Vec::new();
+        for _ in 0..11 {
+            let start = Instant::now();
+            if case == "revisions" {
+                assert_eq!(
+                    store.remote_content_revisions_for_ids(&ids).unwrap().len(),
+                    500
+                );
+            } else {
+                let scope = if case == "folder" {
+                    Scope::Folder("News".into())
+                } else {
+                    Scope::All
+                };
+                let cursor = match case {
+                    "dated" => Some(ArticleCursor {
+                        id: 51000,
+                        published_at: Some("1970-01-01 14:10:00".into()),
+                    }),
+                    "undated" => Some(ArticleCursor {
+                        id: 1000,
+                        published_at: None,
+                    }),
+                    _ => None,
+                };
+                let page = store
+                    .snapshot(scope, "", 50, cursor.as_ref(), false)
+                    .unwrap();
+                let end = cursor.map_or(100001, |c| c.id);
+                assert!(page.articles.iter().map(|a| a.id).eq((end - 50..end).rev()));
+            }
+            times.push(start.elapsed());
+        }
+        times.sort();
+        eprintln!("{case} median {:?}", times[5]);
+    }
 }

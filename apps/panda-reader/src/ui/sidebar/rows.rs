@@ -1,10 +1,30 @@
 use panda_core::{Feed, Scope};
+use std::collections::HashSet;
+
+pub(super) fn expand_folders_with_new_feeds(
+    collapsed_folders: &mut Vec<String>,
+    previous_feeds: &[Feed],
+    feeds: &[Feed],
+) -> bool {
+    if collapsed_folders.is_empty() {
+        return false;
+    }
+    let previous_ids: HashSet<_> = previous_feeds.iter().map(|feed| feed.id).collect();
+    let folders_with_new_feeds: HashSet<_> = feeds
+        .iter()
+        .filter(|feed| !previous_ids.contains(&feed.id))
+        .filter_map(|feed| feed.folder.as_deref())
+        .filter(|folder| !folder.is_empty())
+        .collect();
+    let previous_count = collapsed_folders.len();
+    collapsed_folders.retain(|folder| !folders_with_new_feeds.contains(folder.as_str()));
+    collapsed_folders.len() != previous_count
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum SidebarRow {
     Feed {
         feed_index: usize,
-        nested: bool,
         has_error: bool,
     },
     Folder {
@@ -137,7 +157,6 @@ pub(super) fn sidebar_rows(
     if let Some(root_feeds) = folders.remove("") {
         rows.extend(root_feeds.into_iter().map(|feed_index| SidebarRow::Feed {
             feed_index,
-            nested: false,
             has_error: all_feeds[feed_index].last_error.is_some(),
         }));
     }
@@ -155,7 +174,6 @@ pub(super) fn sidebar_rows(
         if !collapsed {
             rows.extend(feeds.into_iter().map(|feed_index| SidebarRow::Feed {
                 feed_index,
-                nested: true,
                 has_error: all_feeds[feed_index].last_error.is_some(),
             }));
         }

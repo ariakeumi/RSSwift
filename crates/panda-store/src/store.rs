@@ -31,7 +31,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 8;
+pub const CURRENT_SCHEMA_VERSION: i64 = 9;
 use url::Url;
 
 pub struct Store {
@@ -118,6 +118,7 @@ pub struct ProviderSyncState {
     pub account: String,
     pub cursor: Option<SyncCursor>,
     pub last_full_sync_at: Option<String>,
+    pub last_reading_state_sync_at: Option<String>,
 }
 
 pub struct PreparedRemoteEntry {
@@ -277,27 +278,21 @@ impl Store {
             return Ok(HashMap::new());
         }
         let mut revisions = HashMap::with_capacity(remote_ids.len());
+        // Start with the page IDs, then probe the remote ID index before
+        // checking the workspace. CROSS JOIN keeps SQLite from starting with
+        // every feed in the workspace. A single JSON parameter keeps SQL fixed.
+        let mut statement = self.connection.prepare(
+            "SELECT a.remote_id, COALESCE(a.source_revision,a.remote_content_hash)
+             FROM json_each(?1) ids
+             CROSS JOIN articles a ON a.remote_id=ids.value
+             CROSS JOIN feeds f ON f.id=a.feed_id
+             WHERE f.workspace=?2 AND a.remote_id IS NOT NULL AND a.remote_content_hash IS NOT NULL",
+        )?;
         for chunk in remote_ids.chunks(500) {
-            let mut sql = String::from(
-                "SELECT a.remote_id,COALESCE(a.source_revision,a.remote_content_hash) FROM articles a JOIN feeds f ON f.id=a.feed_id
-                 WHERE f.workspace=?1 AND a.remote_id IS NOT NULL AND a.remote_content_hash IS NOT NULL
-                 AND a.remote_id IN (",
-            );
-            for index in 0..chunk.len() {
-                if index > 0 {
-                    sql.push(',');
-                }
-                sql.push('?');
-            }
-            sql.push(')');
-            let mut statement = self.connection.prepare(&sql)?;
-            let mut params: Vec<rusqlite::types::Value> =
-                Vec::with_capacity(chunk.len().saturating_add(1));
-            params.push(self.workspace.clone().into());
-            params.extend(chunk.iter().map(|id| rusqlite::types::Value::Integer(*id)));
-            let rows = statement.query_map(rusqlite::params_from_iter(params), |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?;
+            let rows = statement.query_map(
+                params![serde_json::to_string(chunk)?, self.workspace],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
             for row in rows {
                 let (remote_id, revision) = row?;
                 revisions.insert(remote_id, revision);
@@ -372,9 +367,12 @@ impl Store {
             .unwrap_or_default();
         let cursor_id = after.map(|cursor| cursor.id).unwrap_or(0);
         let use_cursor = after.is_some();
-        // Keyset: rows strictly after (published_at DESC, id DESC) cursor.
-        let cursor_filter = if use_cursor {
-            "AND (COALESCE(a.published_at,'') < ? OR (COALESCE(a.published_at,'') = ? AND a.id < ?))"
+        // Give SQLite a single upper bound for the date index. Missing dates
+        // sort last, so we can seek directly by ID within that group.
+        let cursor_filter = if use_cursor && cursor_pub.is_empty() {
+            "AND COALESCE(a.published_at,'') = ? AND a.id < ?"
+        } else if use_cursor {
+            "AND COALESCE(a.published_at,'') <= ? AND (COALESCE(a.published_at,'') < ? OR a.id < ?)"
         } else {
             ""
         };
@@ -424,7 +422,9 @@ impl Store {
             params.push(search_query.into());
         }
         if use_cursor {
-            params.push(cursor_pub.clone().into());
+            if !cursor_pub.is_empty() {
+                params.push(cursor_pub.clone().into());
+            }
             params.push(cursor_pub.into());
             params.push(cursor_id.into());
         }

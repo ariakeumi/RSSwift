@@ -49,7 +49,7 @@ impl ReaderWindow {
                             .with_size(gpui_kit::component::Size::Medium)
                             .icon(bundled_icon(BundledIcon::Refresh))
                             .loading(self.sidebar.read(cx).is_refreshing)
-                            .tooltip(self.t("Refresh feeds (Shift-click to force refresh)"))
+                            .tooltip(self.t(self.settings.library_source.refresh_tooltip()))
                             .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
                                 this.refresh_with_force(event.modifiers().shift, cx);
                             })),

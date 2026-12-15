@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: bundle-macos.sh <target-triple> <arch-label>
-#   dist/panda-reader-<version>-macos-<arch>.zip
+#   dist/panda-reader-<version>-macos27-<arch>.zip
 #   dist/panda-reader-<version>-macos-<arch>.dmg
 #
 # Signs with Developer ID + notarizes when APPLE_* secrets are present;
@@ -13,6 +13,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 VERSION="$(bash "$ROOT/.github/scripts/version.sh")"
 NAME="panda-reader-${VERSION}-macos-${ARCH}"
+UPDATE_ZIP="dist/panda-reader-${VERSION}-macos27-${ARCH}.zip"
 APP="dist/Readers.app"
 
 rm -rf "$APP"
@@ -45,6 +46,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>readers</string>
     <key>CFBundleIconFile</key><string>PandaReader</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>LSMinimumSystemVersion</key><string>27.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
@@ -82,10 +84,10 @@ fi
 
 printf 'macOS artifact signing status: %s\n' "$SIGNING_STATUS" > "dist/${NAME}-signing-status.txt"
 
-ditto -c -k --keepParent "$APP" "dist/${NAME}.zip"
-test -s "dist/${NAME}.zip"
+ditto -c -k --keepParent "$APP" "$UPDATE_ZIP"
+test -s "$UPDATE_ZIP"
 ZIP_CHECK="$(mktemp -d)"
-ditto -x -k "dist/${NAME}.zip" "$ZIP_CHECK"
+ditto -x -k "$UPDATE_ZIP" "$ZIP_CHECK"
 test -x "$ZIP_CHECK/Readers.app/Contents/MacOS/readers"
 test -x "$ZIP_CHECK/Readers.app/Contents/MacOS/panda-reader-updater"
 rm -rf "$ZIP_CHECK"
@@ -98,6 +100,6 @@ rm -rf "$DMG_STAGE"
 test -s "dist/${NAME}.dmg"
 hdiutil verify "dist/${NAME}.dmg"
 
-echo "OK dist/${NAME}.zip"
+echo "OK $UPDATE_ZIP"
 echo "OK dist/${NAME}.dmg"
 echo "OK dist/${NAME}-signing-status.txt ($SIGNING_STATUS)"

@@ -1,12 +1,16 @@
 # Application source
 
-`main.rs` calls `app::run()`. The source has three module boundaries:
+`main.rs` selects `app/native.rs` on macOS and `app/mod.rs` on Windows and Linux. Both entry points use the same library, configuration, and service dispatcher.
+
+On macOS, `build.rs` compiles the SwiftUI sources in `../macos` with Xcode 27 and links them into the Readers executable. `app/native/bridge.rs` handles requests from SwiftUI, including workspace-scoped operations against the existing Rust service queue. The SwiftUI app uses native split views, toolbars, and settings. The article view renders structured content with AppKit TextKit 2 and loads images through Rust.
+
+The GPUI frontend has three module boundaries:
 
 - `app`: startup, data paths, saved preferences, and legacy configuration migration. Configuration types do not depend on GPUI.
 - `ui`: window composition, feature state, rendering, and interaction. Theme palettes and UI translations belong here.
 - `services`: background execution and application operations. These coordinate the existing store, provider, and translation crates.
 
-macOS uses a Reeder-style three-column layout: `app/window_chrome.rs` owns shared window/column geometry, `ui/chrome.rs` draws window chrome, `ui/sidebar/view.rs` owns the Unread/All/Starred shortcuts above subscriptions, and `ui/article_list/macos.rs` owns article cards and search. Narrow tiled windows collapse the sidebar without changing its saved preference. The Reeder palette and system-font defaults apply to new macOS profiles; saved appearance preferences remain selectable. Other platforms retain their existing reading layout.
+The following three paragraphs describe the previous GPUI macOS interface retained for regression tests. `app/window_chrome.rs` owns its shared window geometry, `ui/chrome.rs` draws the window chrome, `ui/sidebar/view.rs` owns the library shortcuts, and `ui/article_list/macos.rs` owns article cards and search.
 
 The macOS window uses GPUI's `Blurred` background. Both the Base Root and reader root stay transparent; the sidebar applies one translucent theme tint, with clear unselected rows. Article-list, reader, and settings surfaces keep their opaque backgrounds. This uses the system's traditional window blur, rather than Liquid Glass. Before entering native full screen, the window delegate hides the behind-window effect and supplies an opaque system background so the sidebar cannot sample the transition's window snapshot (text and traffic-light ghosts). It keeps that fallback through full screen and the exit animation, then restores the original background and visible effects on completed exit or failed entry; failed exit retains the fallback. Within-window effects and already hidden views are left alone.
 

@@ -218,14 +218,19 @@ fn update_status(owner: &ReaderWindow, cx: &mut Context<ReaderWindow>) -> impl I
         UpdateStatus::ManualRequired {
             version, reason, ..
         } => format!(
-            "{} · {reason}",
+            "{} · {}",
             i18n::format(
                 owner.preferences.language,
                 "Version {} is available.",
                 version
-            )
+            ),
+            i18n::error(owner.preferences.language, reason.clone()),
         ),
-        UpdateStatus::Failed(error) => format!("{} {error}", owner.t("Update check failed:")),
+        UpdateStatus::Failed(error) => format!(
+            "{} {}",
+            owner.t("Update check failed:"),
+            i18n::error(owner.preferences.language, error.clone()),
+        ),
     };
     div()
         .py_1()

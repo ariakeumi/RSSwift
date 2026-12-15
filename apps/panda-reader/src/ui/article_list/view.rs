@@ -210,40 +210,21 @@ impl Render for ArticleList {
                                                 )
                                             })
                                             .child(
-                                                h_flex()
-                                                    .items_start()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .mt(px(6.))
-                                                            .w(px(6.))
-                                                            .h(px(6.))
-                                                            .flex_shrink_0()
-                                                            .rounded_full()
-                                                            .bg(if article.is_read {
-                                                                cx.theme().muted
-                                                            } else {
-                                                                cx.theme().primary
-                                                            }),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .text_size(px(14. * scale))
-                                                            .line_height(px(20. * scale))
-                                                            .font_semibold()
-                                                            .text_color(if article.is_read {
-                                                                cx.theme().foreground.opacity(0.78)
-                                                            } else {
-                                                                cx.theme().foreground
-                                                            })
-                                                            .line_clamp(2)
-                                                            .child(display_title(
-                                                                article,
-                                                                &target_language,
-                                                            )),
-                                                    ),
+                                                div()
+                                                    .min_w_0()
+                                                    .text_size(px(14. * scale))
+                                                    .line_height(px(20. * scale))
+                                                    .font_semibold()
+                                                    .text_color(if article.is_read {
+                                                        cx.theme().muted_foreground
+                                                    } else {
+                                                        cx.theme().foreground
+                                                    })
+                                                    .line_clamp(2)
+                                                    .child(display_title(
+                                                        article,
+                                                        &target_language,
+                                                    )),
                                             )
                                             .child(
                                                 h_flex()

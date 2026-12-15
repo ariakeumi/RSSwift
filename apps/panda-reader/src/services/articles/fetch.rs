@@ -135,6 +135,21 @@ pub(super) async fn fetch_html_with_network(
     })
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) async fn fetch_reader_image(
+    url: &str,
+    referer: Option<&str>,
+    network: &ArticleFetchNetwork,
+) -> anyhow::Result<Vec<u8>> {
+    let response = fetch_public_destination_with_network(url, referer, network).await?;
+    anyhow::ensure!(
+        response.status().is_success(),
+        "Image request failed ({})",
+        response.status()
+    );
+    read_response_limited(response, 12 * 1024 * 1024, "article image").await
+}
+
 fn validate_article_content_type(content_type: &str, body: &[u8]) -> anyhow::Result<()> {
     let media_type = content_type
         .split(';')

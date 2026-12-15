@@ -6,7 +6,10 @@ use anyhow::{Context as _, bail};
 use reqwest::{Client, Method, RequestBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 use url::Url;
 
 #[derive(Clone, Debug)]
@@ -69,6 +72,15 @@ enum FreshRssCursor {
     Checkpoint {
         updated_at: i64,
     },
+}
+
+pub(super) fn resumable_sync_mode(cursor: &SyncCursor) -> Option<SyncMode> {
+    match serde_json::from_str::<FreshRssCursor>(&cursor.value).ok()? {
+        FreshRssCursor::Full { .. } => Some(SyncMode::Initial),
+        FreshRssCursor::Window { .. } | FreshRssCursor::Checkpoint { .. } => {
+            Some(SyncMode::Incremental)
+        }
+    }
 }
 
 impl FreshRss {
@@ -266,6 +278,7 @@ impl FreshRss {
                     site_url: site_url.unwrap_or_default(),
                     language: None,
                     category,
+                    feed_only: row.get("frss:priority").and_then(Value::as_str) == Some("feed"),
                 })
             })
             .collect()
@@ -307,6 +320,96 @@ impl FreshRss {
             cursor = next;
         }
         Ok(output)
+    }
+
+    pub async fn reading_state(
+        &self,
+        feed_only_ids: &[i64],
+        reconcile_stars: bool,
+    ) -> anyhow::Result<crate::RemoteReadingState> {
+        const READING_LIST: &str = "user/-/state/com.google/reading-list";
+        const READ: &str = "user/-/state/com.google/read";
+        const STARRED: &str = "user/-/state/com.google/starred";
+
+        let session = self.session().await?;
+        let unread = async {
+            let mut unread = self.item_ids(&session, READING_LIST, Some(READ)).await?;
+            // Some FreshRSS versions omit feed-only subscriptions from reading-list.
+            for id in feed_only_ids {
+                unread.extend(
+                    self.item_ids(&session, &format!("feed/{id}"), Some(READ))
+                        .await?,
+                );
+            }
+            Ok::<_, anyhow::Error>(unread)
+        };
+        if reconcile_stars {
+            let (unread, visible, starred) = tokio::try_join!(
+                unread,
+                self.item_ids(&session, READING_LIST, None),
+                self.item_ids(&session, STARRED, None),
+            )?;
+            Ok(crate::RemoteReadingState {
+                unread,
+                stars: Some(crate::RemoteStarState { visible, starred }),
+            })
+        } else {
+            Ok(crate::RemoteReadingState {
+                unread: unread.await?,
+                stars: None,
+            })
+        }
+    }
+
+    async fn item_ids(
+        &self,
+        session: &Session,
+        stream: &str,
+        exclude: Option<&str>,
+    ) -> anyhow::Result<HashSet<i64>> {
+        let mut continuation = None;
+        let mut seen_cursors = HashSet::new();
+        let mut ids = HashSet::new();
+        loop {
+            let mut query = vec![
+                ("output", "json".into()),
+                ("n", "10000".into()),
+                ("s", stream.to_owned()),
+            ];
+            query.extend(exclude.map(|state| ("xt", state.to_owned())));
+            query.extend(continuation.take().map(|cursor| ("c", cursor)));
+            let page = self
+                .json(session, "reader/api/0/stream/items/ids", &query)
+                .await
+                .with_context(|| format!("FreshRSS could not fetch item IDs for {stream}"))?;
+            let items = page
+                .get("itemRefs")
+                .and_then(Value::as_array)
+                .context("FreshRSS response has no itemRefs list")?;
+            for item in items {
+                let id = match item
+                    .get("id")
+                    .context("FreshRSS item reference has no ID")?
+                {
+                    // Unlike stream/contents, stream/items/ids uses decimal strings.
+                    Value::String(id) => id.parse::<i64>().or_else(|_| numeric_item_id(id))?,
+                    value => value
+                        .as_i64()
+                        .context("Invalid FreshRSS item reference ID")?,
+                };
+                ids.insert(id);
+            }
+            match page.get("continuation") {
+                None | Some(Value::Null) => return Ok(ids),
+                Some(Value::String(cursor)) if cursor.is_empty() => return Ok(ids),
+                Some(Value::String(cursor))
+                    if !items.is_empty() && seen_cursors.insert(cursor.clone()) =>
+                {
+                    continuation = Some(cursor.clone());
+                }
+                _ => bail!("Invalid FreshRSS item IDs pagination"),
+            }
+        }
     }
 
     pub(super) async fn entries_page(
@@ -712,7 +815,7 @@ mod tests {
             } else if path.contains("/subscription/list") {
                 (
                     200,
-                    r#"{"subscriptions":[{"id":"feed/7","title":"Feed","url":"https://example.org/rss","htmlUrl":"https://example.org","categories":[{"label":"News"}]}]}"#,
+                    r#"{"subscriptions":[{"id":"feed/7","title":"Feed","url":"https://example.org/rss","htmlUrl":"https://example.org","categories":[{"label":"News"}],"frss:priority":"feed"}]}"#,
                 )
             } else if path.contains("/stream/contents/reading-list") && path.contains("c=next") {
                 (
@@ -735,6 +838,7 @@ mod tests {
         let feeds = runtime.block_on(client.feeds()).unwrap();
         assert_eq!(feeds[0].id, 7);
         assert_eq!(feeds[0].category.as_ref().unwrap().title, "News");
+        assert!(feeds[0].feed_only);
         let entries = runtime.block_on(client.all_entries()).unwrap();
         assert_eq!(
             entries.iter().map(|entry| entry.id).collect::<Vec<_>>(),
@@ -825,6 +929,100 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn reading_state_paginates_ids_without_downloading_articles() {
+        let (endpoint, server) = mock_server(7, |line, _| {
+            let path = line.split_whitespace().nth(1).unwrap_or_default();
+            if path.ends_with("/accounts/ClientLogin") {
+                (200, "SID=session\nAuth=auth-token")
+            } else if path.ends_with("/reader/api/0/token") {
+                (200, "csrf")
+            } else if !path.contains("/stream/items/ids?") {
+                (500, "unexpected request")
+            } else if path.contains("s=feed%2F7") && path.contains("xt=") {
+                (200, r#"{"itemRefs":[{"id":"52"}]}"#)
+            } else if path.contains("xt=") {
+                (200, r#"{"itemRefs":[{"id":"1234567890123456"}]}"#)
+            } else if path.contains("starred") {
+                (
+                    200,
+                    r#"{"itemRefs":[{"id":"tag:google.com,2005:reader/item/000000000000001a"}]}"#,
+                )
+            } else if path.contains("c=next") {
+                (200, r#"{"itemRefs":[{"id":26}]}"#)
+            } else {
+                (
+                    200,
+                    r#"{"itemRefs":[{"id":"1234567890123456"}],"continuation":"next"}"#,
+                )
+            }
+        });
+        let client =
+            FreshRss::new(FreshRssConnection::new(&endpoint, "reader", "api-password").unwrap())
+                .unwrap();
+        let state = runtime()
+            .block_on(client.reading_state(&[7], true))
+            .unwrap();
+        assert_eq!(state.unread, [1234567890123456, 52].into());
+        let stars = state.stars.unwrap();
+        assert_eq!(stars.visible, [1234567890123456, 26].into());
+        assert_eq!(stars.starred, [26].into());
+        assert_eq!(server.join().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn repeating_item_cursor_cannot_be_returned_as_a_snapshot() {
+        let (endpoint, server) = mock_server(4, |line, _| {
+            let path = line.split_whitespace().nth(1).unwrap_or_default();
+            if path.ends_with("/accounts/ClientLogin") {
+                (200, "SID=session\nAuth=auth-token")
+            } else if path.ends_with("/reader/api/0/token") {
+                (200, "csrf")
+            } else {
+                (200, r#"{"itemRefs":[{"id":"26"}],"continuation":"next"}"#)
+            }
+        });
+        let client =
+            FreshRss::new(FreshRssConnection::new(&endpoint, "reader", "api-password").unwrap())
+                .unwrap();
+        let error = runtime()
+            .block_on(async {
+                let session = client.session().await.unwrap();
+                client
+                    .item_ids(&session, "user/-/state/com.google/reading-list", None)
+                    .await
+            })
+            .unwrap_err();
+        assert!(error.to_string().contains("pagination"));
+        assert_eq!(server.join().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn resumes_existing_full_and_incremental_cursors() {
+        for (value, mode) in [
+            (
+                r#"{"state":"full","continuation":"2"}"#,
+                Some(SyncMode::Initial),
+            ),
+            (
+                r#"{"state":"window","since":1,"until":2,"continuation":"3"}"#,
+                Some(SyncMode::Incremental),
+            ),
+            (
+                r#"{"state":"checkpoint","updated_at":1}"#,
+                Some(SyncMode::Incremental),
+            ),
+            ("invalid", None),
+        ] {
+            assert_eq!(
+                resumable_sync_mode(&SyncCursor {
+                    value: value.into()
+                }),
+                mode
+            );
+        }
     }
 
     #[test]

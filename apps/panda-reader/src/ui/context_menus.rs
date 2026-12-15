@@ -1,7 +1,5 @@
-use crate::ui::components::{BundledIcon, bundled_icon};
 use crate::ui::i18n;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, IconName, Sizable as _};
 use gpui_kit::*;
 use panda_core::{ArticleSummary, Feed, MarkField, Scope};
 use std::rc::Rc;
@@ -14,10 +12,6 @@ pub(in crate::ui) enum PaneMenuEvent {
     EditFeed(i64),
     RemoveFeed(i64),
     ToggleFolderCollapsed(String),
-    SetFolderIcon {
-        folder: String,
-        icon: String,
-    },
     MoveFolder {
         folder: String,
         delta: isize,
@@ -52,30 +46,13 @@ where
     })
 }
 
-pub(in crate::ui) fn folder_icon_element(icon_key: &str) -> Icon {
-    match icon_key {
-        "star" => bundled_icon(BundledIcon::Star).small(),
-        "book" => Icon::new(IconName::BookOpen).small(),
-        "globe" => Icon::new(IconName::Globe).small(),
-        "bookmark" => bundled_icon(BundledIcon::Bookmark).small(),
-        _ => bundled_icon(BundledIcon::Folder).small(),
-    }
-}
-
 pub(in crate::ui) fn folder_context_menu(
     menu: PopupMenu,
-    window: &mut Window,
-    cx: &mut Context<'_, PopupMenu>,
     folder: &str,
     emit: &PaneMenuEmitter,
     language: crate::app::preferences::Language,
-    selected_icon: &str,
 ) -> PopupMenu {
     let folder_name = folder.to_owned();
-    let selected_icon = selected_icon.to_owned();
-    let icon_menu_folder = folder_name.clone();
-    let icon_menu_emit = emit.clone();
-    let icon_menu_selected = selected_icon.clone();
     menu.min_w(px(200.))
         .item(
             PopupMenuItem::new(i18n::text(language, "Show articles")).on_click({
@@ -88,43 +65,6 @@ pub(in crate::ui) fn folder_context_menu(
                     )
                 }
             }),
-        )
-        .submenu(
-            i18n::text(language, "Choose folder icon"),
-            window,
-            cx,
-            move |mut menu, _, _| {
-                for (icon_key, label_key) in [
-                    ("folder", "Folder"),
-                    ("star", "Star"),
-                    ("book", "Book"),
-                    ("globe", "Globe"),
-                    ("bookmark", "Bookmark"),
-                ] {
-                    let folder_name = icon_menu_folder.clone();
-                    let emit = icon_menu_emit.clone();
-                    let label = i18n::text(language, label_key);
-                    let label = if icon_menu_selected == icon_key {
-                        format!("{label} ✓")
-                    } else {
-                        label.to_owned()
-                    };
-                    menu = menu.item(
-                        PopupMenuItem::new(label)
-                            .icon(folder_icon_element(icon_key))
-                            .on_click(move |_, _, cx| {
-                                emit(
-                                    PaneMenuEvent::SetFolderIcon {
-                                        folder: folder_name.clone(),
-                                        icon: icon_key.to_owned(),
-                                    },
-                                    cx,
-                                )
-                            }),
-                    );
-                }
-                menu
-            },
         )
         .separator()
         .item(
@@ -415,7 +355,6 @@ pub(in crate::ui) fn handle_pane_menu_event(
         PaneMenuEvent::EditFeed(id) => this.begin_edit_feed(*id, window, cx),
         PaneMenuEvent::RemoveFeed(id) => this.confirm_remove_feed(*id, window, cx),
         PaneMenuEvent::ToggleFolderCollapsed(folder) => this.toggle_folder_collapsed(folder, cx),
-        PaneMenuEvent::SetFolderIcon { folder, icon } => this.set_folder_icon(folder, icon, cx),
         PaneMenuEvent::MoveFolder { folder, delta } => {
             this.sync_folder_order_from_feeds(cx);
             this.move_folder(folder, *delta, cx);

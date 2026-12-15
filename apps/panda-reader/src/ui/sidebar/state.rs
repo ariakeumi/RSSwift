@@ -3,13 +3,11 @@ use crate::ui::context_menus::PaneMenuEvent;
 use gpui_kit::base::VirtualListScrollHandle;
 use gpui_kit::*;
 use panda_core::Feed;
-use std::{
-    collections::{BTreeMap, HashMap},
-    path::PathBuf,
-};
+use std::{collections::HashMap, path::PathBuf};
 
 pub(in crate::ui) struct Sidebar {
     pub(in crate::ui) feeds: Vec<Feed>,
+    pub(in crate::ui) feeds_source: Option<LibrarySource>,
     pub(in crate::ui) scroll: VirtualListScrollHandle,
     pub(super) elastic_scroll: crate::ui::elastic_scroll::ElasticScroll,
     pub(in crate::ui) pending_remove_feed: Option<i64>,
@@ -25,7 +23,6 @@ pub(in crate::ui) struct Sidebar {
     pub(in crate::ui) folder_order: Vec<String>,
     pub(in crate::ui) last_refresh_at: Option<String>,
     pub(in crate::ui) collapsed_folders: Vec<String>,
-    pub(in crate::ui) folder_icons: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +38,7 @@ impl Sidebar {
     pub(in crate::ui) fn new(icons_dir: PathBuf, language: Language) -> Self {
         Self {
             feeds: Vec::new(),
+            feeds_source: None,
             scroll: VirtualListScrollHandle::new(),
             elastic_scroll: Default::default(),
             pending_remove_feed: None,
@@ -56,7 +54,6 @@ impl Sidebar {
             folder_order: Vec::new(),
             last_refresh_at: None,
             collapsed_folders: Vec::new(),
-            folder_icons: BTreeMap::new(),
         }
     }
 

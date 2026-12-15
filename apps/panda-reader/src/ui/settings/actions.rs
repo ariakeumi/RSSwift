@@ -12,8 +12,8 @@ use panda_translate::TranslatorConfig;
 use tokio::sync::oneshot;
 
 use super::selectors::{
-    ArticleListFontOption, ArticleNetworkModeOption, LanguageOption, LogRetentionOption,
-    TranslatorProvider,
+    ArticleListFontOption, ArticleNetworkModeOption, LanguageOption, LibrarySourceOption,
+    LogRetentionOption, TranslatorProvider,
 };
 
 #[derive(Clone, Copy)]
@@ -253,6 +253,11 @@ impl ReaderWindow {
             );
         });
         self.settings.upstream_select.update(cx, |select, cx| {
+            select.set_items(
+                SearchableVec::new(LibrarySourceOption::all(self.preferences.language)),
+                window,
+                cx,
+            );
             select.set_selected_index(
                 Some(IndexPath::new(self.settings.library_source.index())),
                 window,
@@ -462,6 +467,9 @@ impl ReaderWindow {
             .update(cx, |input, cx| {
                 input.set_placeholder(i18n::text(language, "Search added feeds"), window, cx)
             });
+        self.settings.shortcut_search_input.update(cx, |input, cx| {
+            input.set_placeholder(i18n::text(language, "Search commands"), window, cx)
+        });
         let font_options = ArticleListFontOption::all(language, cx);
         let font_index = font_options
             .iter()
@@ -502,6 +510,15 @@ impl ReaderWindow {
                 cx,
             );
             select.set_selected_index(Some(selected), window, cx);
+        });
+        let upstream_index = IndexPath::new(self.settings.library_source.index());
+        self.settings.upstream_select.update(cx, |select, cx| {
+            select.set_items(
+                SearchableVec::new(LibrarySourceOption::all(language)),
+                window,
+                cx,
+            );
+            select.set_selected_index(Some(upstream_index), window, cx);
         });
         let retention_index = IndexPath::new(LogRetentionOption::index(
             self.preferences.sync_log_retention_days,

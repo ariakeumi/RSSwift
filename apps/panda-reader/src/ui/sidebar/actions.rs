@@ -1,8 +1,10 @@
+use crate::app::preferences::LibrarySource;
 use crate::services::favicon::{
     FAVICON_RETRY_DELAY, feed_host, feed_site_url, fetch_favicon, local_favicon_path,
 };
 use crate::ui::window::ReaderWindow;
 use gpui_kit::*;
+use panda_core::Feed;
 
 impl ReaderWindow {
     pub(in crate::ui) fn cycle_subscription(
@@ -82,6 +84,30 @@ impl ReaderWindow {
         cx.notify();
     }
 
+    pub(in crate::ui) fn set_sidebar_feeds(
+        &mut self,
+        source: LibrarySource,
+        feeds: Vec<Feed>,
+        cx: &mut Context<Self>,
+    ) {
+        let sidebar = self.sidebar.read(cx);
+        if sidebar.feeds_source == Some(source)
+            && super::rows::expand_folders_with_new_feeds(
+                &mut self.preferences.collapsed_folders,
+                &sidebar.feeds,
+                &feeds,
+            )
+        {
+            self.save_preferences();
+        }
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.feeds = feeds;
+            sidebar.feeds_source = Some(source);
+            sidebar.collapsed_folders = self.preferences.collapsed_folders.clone();
+            cx.notify();
+        });
+    }
+
     pub(in crate::ui) fn sync_folder_order(&mut self, folder_names: &[String]) {
         let mut order = self
             .preferences
@@ -156,19 +182,6 @@ impl ReaderWindow {
             return;
         }
         order.swap(index, next as usize);
-        self.save_preferences();
-        cx.notify();
-    }
-
-    pub(in crate::ui) fn set_folder_icon(
-        &mut self,
-        folder: &str,
-        icon: &str,
-        cx: &mut Context<Self>,
-    ) {
-        self.preferences
-            .folder_icons
-            .insert(folder.to_owned(), icon.to_owned());
         self.save_preferences();
         cx.notify();
     }

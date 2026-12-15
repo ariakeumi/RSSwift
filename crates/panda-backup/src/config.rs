@@ -7,6 +7,7 @@ const PREFERENCE_FIELDS: &[&str] = &[
     "ui_font_size",
     "reader_font_family",
     "reader_font_size",
+    "reader_title_font_size",
     "reader_line_height",
     "reader_content_width",
     "reader_paragraph_spacing",

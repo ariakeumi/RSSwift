@@ -1,5 +1,5 @@
+use super::i18n::{self, Language};
 use crate::services::SyncProgress;
-use crate::ui::i18n::{self, Language};
 
 pub(super) fn progress_label(language: Language, progress: &SyncProgress) -> String {
     match progress {
@@ -8,6 +8,9 @@ pub(super) fn progress_label(language: Language, progress: &SyncProgress) -> Str
         SyncProgress::RequestingRefresh => i18n::text(language, "Requesting refresh…").into(),
         SyncProgress::FetchingFeeds => i18n::text(language, "Fetching subscriptions…").into(),
         SyncProgress::UploadingChanges => i18n::text(language, "Uploading reading state…").into(),
+        SyncProgress::ReconcilingReadingState => {
+            i18n::text(language, "Checking unread and starred articles…").into()
+        }
         SyncProgress::FetchingArticles { received: 0 } => {
             i18n::text(language, "Downloading articles…").into()
         }

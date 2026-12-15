@@ -6129,6 +6129,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "gpui-pre",
+ "gpui-pre-http-client",
  "gpui-pre-reqwest-client",
  "image",
  "ipnet",

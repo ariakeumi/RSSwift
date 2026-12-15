@@ -1,9 +1,11 @@
 //! Application startup and dependency assembly.
 
+pub(crate) mod backup;
 mod config;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 pub(crate) mod preferences;
+pub(crate) mod quote_poster;
 pub(crate) mod window_chrome;
 
 use crate::{services::AppServices, ui};

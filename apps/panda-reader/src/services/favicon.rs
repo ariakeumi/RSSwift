@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use futures::AsyncReadExt as _;
-use gpui_kit::gpui::http_client::{AsyncBody, HttpClient, HttpRequestExt, RedirectPolicy};
+use http_client::{AsyncBody, HttpClient, HttpRequestExt, RedirectPolicy, Request};
 
 const MAX_FAVICON_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PAGE_BYTES: usize = 1024 * 1024;
@@ -223,7 +223,7 @@ async fn download_resource(
             .checked_sub(started.elapsed())
             .filter(|duration| !duration.is_zero())
             .ok_or_else(|| "favicon request timed out".to_owned())?;
-        let request = gpui_kit::gpui::http_client::Request::builder()
+        let request = Request::builder()
             .uri(url.as_str())
             .follow_redirects(RedirectPolicy::NoFollow)
             .timeout(remaining)
@@ -390,6 +390,7 @@ pub(crate) fn local_favicon_path(icons_dir: &Path, host: &str) -> Option<PathBuf
     path.is_file().then_some(path)
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn feed_host(site_url: Option<&str>, feed_url: &str) -> Option<String> {
     let url = feed_site_url(site_url, feed_url)?;
     host_from_url(url.as_str()).map(str::to_owned)

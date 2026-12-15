@@ -10,7 +10,7 @@ Readers doesn't come with a grand pitch. It isn't the most minimalist reader, th
 
 Surrounded by algorithmic feeds and an endless churn of updates, I found myself wanting to go back to RSS. News is part of it, but I'm here just as much for independent blogs: ordinary lives, without a big hook, told simply and honestly. These days, choosing an RSS reader can take about as much time as making one yourself. Making my own has one unbeatable advantage: I can change it however I like. That's how Readers began.
 
-Under the hood, Readers is a desktop RSS reader built with [GPUI](https://www.gpui.rs/) and [gpui-kit](https://gpui-kit.com/). Choose a **Local** library managed by Readers, or connect a **Provider** to synchronize subscriptions and reading state with a supported feed service. Local and provider libraries are stored separately; switching the selected source does not delete the other library.
+Readers is a desktop RSS reader with a native SwiftUI interface on macOS and a [GPUI](https://www.gpui.rs/) interface on Windows and Linux. Choose a **Local** library managed by Readers, or connect a **Provider** to synchronize subscriptions and reading state with a supported feed service. Readers keeps a separate library for each source.
 
 ## Features
 
@@ -22,7 +22,7 @@ Under the hood, Readers is a desktop RSS reader built with [GPUI](https://www.gp
 - Local article plugins for publisher-specific extraction and cleanup ([plugin guide](https://yuhangch.github.io/panda-reader/docs/plugins/))
 - Extensible article translation with pluggable providers
 - Manual backups to local files, WebDAV, or S3-compatible storage
-- Theme presets and a multilingual interface
+- Native Liquid Glass and system appearance on macOS, theme presets on Windows and Linux, and a multilingual interface
 
 ### Backups
 
@@ -32,13 +32,16 @@ Configuration-only backups merge Local subscriptions and ordinary preferences in
 
 Download the latest Windows, macOS, or Linux build from [Releases](../../releases). Checksums are included; macOS releases include a note with their signing status.
 
+The macOS app requires macOS 27 or later on Apple silicon. Install the first SwiftUI release manually from Releases. It opens the library and preferences from existing Readers installations and can install subsequent updates automatically.
+
 Linux releases currently target x86_64 glibc-based distributions (glibc 2.35 or newer) and require a compatible system graphics driver. Alpine/musl is not supported by these builds; see the [Linux notes](https://yuhangch.github.io/panda-reader/docs/linux/).
 
 After installing the Windows per-user setup, macOS app, or Linux AppImage, Readers checks for stable updates and can install them in the background. The portable Windows ZIP and Linux tarball are updated manually from Releases. On macOS and Windows, install the new package manually once when upgrading from the older Reader app so the updater can use the new executable name.
 
 ## Development
 
-Use Rust 1.98 or newer. x86/x86_64 builds also need NASM in `PATH` for
+Use Rust 1.98 or newer. macOS builds also require Xcode 27 or newer selected
+with `xcode-select`. x86/x86_64 builds need NASM in `PATH` for
 the AVIF decoder; packaged applications do not need a system AVIF library.
 
 Run the app locally with:

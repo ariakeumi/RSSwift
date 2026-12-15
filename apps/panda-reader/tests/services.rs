@@ -104,7 +104,8 @@ async fn wait_for_sync_progress(
 }
 
 #[tokio::test]
-async fn freshrss_sync_reports_progress_while_waiting_for_pages() {
+async fn freshrss_sync_reports_progress_and_reconciles_unread_without_new_articles() {
+    use serde_json::json;
     use services::SyncProgress;
     use std::io::{Read as _, Write as _};
     use std::sync::mpsc;
@@ -114,24 +115,43 @@ async fn freshrss_sync_reports_progress_while_waiting_for_pages() {
     let (release_first, first) = mpsc::channel();
     let (release_second, second) = mpsc::channel();
     let server = std::thread::spawn(move || {
+        let subscriptions = r#"{"subscriptions":[{"id":"feed/42","title":"小众软件","url":"https://example.com/rss"}]}"#;
+        let items = |ids: std::ops::RangeInclusive<i64>| {
+            ids.map(|id| {
+                json!({
+                    "id": format!("tag:google.com,2005:reader/item/{id:016x}"),
+                    "origin": {"streamId": "feed/42"},
+                    "title": format!("Article {id}"),
+                    "summary": {"content": "<p>Body</p>"},
+                })
+            })
+            .collect::<Vec<_>>()
+        };
+        let unread = |count| {
+            let ids: Vec<_> = (1..=count)
+                .map(|id: i64| json!({"id": id.to_string()}))
+                .collect();
+            json!({"itemRefs": ids}).to_string()
+        };
+        let unread_query = "xt=user%2F-%2Fstate%2Fcom.google%2Fread";
         let responses = [
-            ("accounts/ClientLogin", "SID=test\nAuth=test\n", None),
-            ("reader/api/0/token", "token", None),
-            (
-                "subscription/list",
-                r#"{"subscriptions":[{"id":"feed/42","title":"Example","url":"https://example.com/rss"}]}"#,
-                None,
-            ),
+            ("accounts/ClientLogin", "SID=test\nAuth=test\n".into(), None),
+            ("reader/api/0/token", "token".into(), None),
+            ("subscription/list", subscriptions.into(), None),
             (
                 "stream/contents/reading-list",
-                r#"{"items":[{"id":"1","origin":{"streamId":"feed/42"},"title":"First","summary":{"content":"<p>First</p>"}}],"continuation":"next"}"#,
+                json!({"items": items(1..=11), "continuation": "next"}).to_string(),
                 Some(first),
             ),
             (
                 "c=next",
-                r#"{"items":[{"id":"2","origin":{"streamId":"feed/42"},"title":"Second","summary":{"content":"<p>Second</p>"}}]}"#,
+                json!({"items": items(12..=22)}).to_string(),
                 Some(second),
             ),
+            (unread_query, unread(22), None),
+            ("subscription/list", subscriptions.into(), None),
+            ("&ot=", json!({"items": []}).to_string(), None),
+            (unread_query, unread(18), None),
         ];
         for (path, body, release) in responses {
             let (mut stream, _) = listener.accept().unwrap();
@@ -140,7 +160,13 @@ async fn freshrss_sync_reports_progress_while_waiting_for_pages() {
                 .unwrap();
             let mut request = [0u8; 4096];
             let count = stream.read(&mut request).unwrap();
-            assert!(String::from_utf8_lossy(&request[..count]).contains(path));
+            let request = String::from_utf8_lossy(&request[..count]);
+            assert!(request.contains(path), "expected {path}, got {request}");
+            if path == unread_query {
+                assert!(request.contains("stream/items/ids?"));
+                assert!(request.contains("s=user%2F-%2Fstate%2Fcom.google%2Freading-list"));
+                assert!(!request.contains("&ot="));
+            }
             if let Some(release) = release {
                 release
                     .recv_timeout(std::time::Duration::from_secs(5))
@@ -188,7 +214,11 @@ async fn freshrss_sync_reports_progress_while_waiting_for_pages() {
         Err(oneshot::error::TryRecvError::Empty)
     ));
     release_first.send(()).unwrap();
-    wait_for_sync_progress(&mut updates, SyncProgress::FetchingArticles { received: 1 }).await;
+    wait_for_sync_progress(
+        &mut updates,
+        SyncProgress::FetchingArticles { received: 11 },
+    )
+    .await;
     assert!(matches!(
         response.try_recv(),
         Err(oneshot::error::TryRecvError::Empty)
@@ -200,7 +230,7 @@ async fn freshrss_sync_reports_progress_while_waiting_for_pages() {
             .unwrap()
             .unwrap()
             .unwrap(),
-        2
+        22
     );
     assert_eq!(*updates.borrow(), SyncProgress::Finishing);
     let store = panda_store::Store::open_read_workspace(
@@ -208,13 +238,34 @@ async fn freshrss_sync_reports_progress_while_waiting_for_pages() {
         "provider:freshrss",
     )
     .unwrap();
+    let initial = store.snapshot(Scope::Unread, "", 25, None, true).unwrap();
+    assert_eq!(initial.feeds[0].unread, 22);
+    assert_eq!(initial.articles.len(), 22);
+
+    let (reply, response) = oneshot::channel();
+    services.send(Command::Refresh {
+        force: false,
+        progress: None,
+        reply,
+    });
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(5), response)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        4
+    );
+    let refreshed = store.snapshot(Scope::Unread, "", 25, None, true).unwrap();
+    assert_eq!(refreshed.feeds[0].unread, 18);
+    assert_eq!(refreshed.articles.len(), 18);
     assert_eq!(
         store
-            .snapshot(Scope::All, "", 20, None, true)
+            .snapshot(Scope::All, "", 25, None, false)
             .unwrap()
             .articles
             .len(),
-        2
+        22
     );
     server.join().unwrap();
 }

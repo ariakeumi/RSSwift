@@ -4,7 +4,7 @@ use anyhow::Context as _;
 use panda_miniflux::{Connection as MinifluxConnection, Miniflux};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::Path,
     sync::{Mutex, OnceLock},
 };
@@ -33,6 +33,7 @@ pub struct RemoteFeed {
     pub site_url: String,
     pub language: Option<String>,
     pub category: Option<RemoteCategory>,
+    pub feed_only: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +71,16 @@ pub struct SyncPage {
     pub has_more: bool,
     /// Whether this page belongs to a full account reconciliation.
     pub full_sync: bool,
+}
+
+pub struct RemoteReadingState {
+    pub unread: HashSet<i64>,
+    pub stars: Option<RemoteStarState>,
+}
+
+pub struct RemoteStarState {
+    pub visible: HashSet<i64>,
+    pub starred: HashSet<i64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -178,6 +189,13 @@ pub enum ProviderClient {
 }
 
 impl ProviderClient {
+    pub fn resumable_sync_mode(&self, cursor: &SyncCursor) -> Option<SyncMode> {
+        match self {
+            Self::FreshRss(_) => freshrss::resumable_sync_mode(cursor),
+            Self::Miniflux(_) => Some(SyncMode::Incremental),
+        }
+    }
+
     pub fn new(kind: ProviderKind, settings: &ProviderSettings) -> anyhow::Result<Self> {
         static CLIENTS: OnceLock<Mutex<HashMap<ProviderKind, (ProviderSettings, ProviderClient)>>> =
             OnceLock::new();
@@ -253,6 +271,7 @@ impl ProviderClient {
                         id: category.id,
                         title: category.title,
                     }),
+                    feed_only: false,
                 })
                 .collect()),
             Self::FreshRss(client) => client.feeds().await,

@@ -88,19 +88,26 @@ impl Store {
     }
 
     pub fn provider_sync_state(&self) -> anyhow::Result<Option<ProviderSyncState>> {
-        let state = self.connection.query_row(
-            "SELECT provider,account,sync_cursor,last_full_sync_at FROM remote_state WHERE workspace=?1",
-            [&self.workspace],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, Option<String>>(3)?)),
-        ).optional()?;
-        Ok(state.map(
-            |(provider, account, cursor, last_full_sync_at)| ProviderSyncState {
-                provider,
-                account,
-                cursor: cursor.map(|value| SyncCursor { value }),
-                last_full_sync_at,
-            },
-        ))
+        let state = self
+            .connection
+            .query_row(
+                "SELECT provider,account,sync_cursor,last_full_sync_at,last_reading_state_sync_at
+             FROM remote_state WHERE workspace=?1",
+                [&self.workspace],
+                |row| {
+                    Ok(ProviderSyncState {
+                        provider: row.get(0)?,
+                        account: row.get(1)?,
+                        cursor: row
+                            .get::<_, Option<String>>(2)?
+                            .map(|value| SyncCursor { value }),
+                        last_full_sync_at: row.get(3)?,
+                        last_reading_state_sync_at: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(state)
     }
 
     pub fn begin_provider_sync(
@@ -119,6 +126,10 @@ impl Store {
             )?;
             transaction.execute(
                 "DELETE FROM pending_remote_marks WHERE workspace=?1",
+                [&self.workspace],
+            )?;
+            transaction.execute(
+                "DELETE FROM remote_state WHERE workspace=?1",
                 [&self.workspace],
             )?;
         }
@@ -181,6 +192,64 @@ impl Store {
             params![cursor.map(|value| value.value.as_str()), now, full_sync_at, self.workspace],
         )?;
         Ok(())
+    }
+
+    pub fn reconcile_provider_reading_state(
+        &mut self,
+        state: &panda_providers::RemoteReadingState,
+    ) -> anyhow::Result<SavedRemoteEntries> {
+        let transaction = self.connection.transaction()?;
+        let changed = {
+            let mut articles = transaction.prepare(
+                "SELECT a.id,a.remote_id,a.is_read,a.is_starred,
+                    (SELECT m.value FROM pending_remote_marks m
+                        WHERE m.workspace=f.workspace AND m.remote_id=a.remote_id AND m.field='is_read'),
+                    (SELECT m.value FROM pending_remote_marks m
+                        WHERE m.workspace=f.workspace AND m.remote_id=a.remote_id AND m.field='is_starred')
+                 FROM feeds f JOIN articles a ON a.feed_id=f.id
+                 WHERE f.workspace=?1 AND f.source='freshrss' AND a.remote_id IS NOT NULL",
+            )?;
+            let mut update =
+                transaction.prepare("UPDATE articles SET is_read=?1,is_starred=?2 WHERE id=?3")?;
+            let mut rows = articles.query([&self.workspace])?;
+            let mut changes = Vec::new();
+            while let Some(row) = rows.next()? {
+                let id: i64 = row.get(0)?;
+                let remote_id: i64 = row.get(1)?;
+                let read: bool = row.get(2)?;
+                let starred: bool = row.get(3)?;
+                let pending_read: Option<bool> = row.get(4)?;
+                let pending_star: Option<bool> = row.get(5)?;
+                // Expired server articles can stay cached without counting as unread.
+                let next_read = pending_read.unwrap_or_else(|| !state.unread.contains(&remote_id));
+                let next_starred = pending_star
+                    .or_else(|| {
+                        let stars = state.stars.as_ref()?;
+                        let remote_starred = stars.starred.contains(&remote_id);
+                        (remote_starred || stars.visible.contains(&remote_id))
+                            .then_some(remote_starred)
+                    })
+                    .unwrap_or(starred);
+                if (next_read, next_starred) != (read, starred) {
+                    changes.push((id, next_read, next_starred));
+                }
+            }
+            for &(id, read, starred) in &changes {
+                update.execute(params![read, starred, id])?;
+            }
+            changes
+        };
+        if state.stars.is_some() {
+            transaction.execute(
+                "UPDATE remote_state SET last_reading_state_sync_at=?1 WHERE workspace=?2",
+                params![chrono::Utc::now().to_rfc3339(), self.workspace],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(SavedRemoteEntries {
+            count: changed.len(),
+            changed_article_ids: changed.into_iter().map(|(id, _, _)| id).collect(),
+        })
     }
 
     pub fn acknowledge_remote_marks(
@@ -462,6 +531,15 @@ impl Store {
     ) -> anyhow::Result<SavedRemoteEntries> {
         let mut saved = 0;
         let mut changed_article_ids = Vec::new();
+        let mut pending_read = HashMap::new();
+        let mut pending_starred = HashMap::new();
+        for mark in self.pending_remote_marks()? {
+            match mark.field.as_str() {
+                "is_read" => pending_read.insert(mark.remote_id, mark.value),
+                "is_starred" => pending_starred.insert(mark.remote_id, mark.value),
+                _ => None,
+            };
+        }
         for batch in entries.chunks(100) {
             let transaction = self.connection.transaction()?;
             for prepared in batch {
@@ -487,7 +565,14 @@ impl Store {
                     continue;
                 }
                 let remote_hash = &prepared.remote_hash;
-                let is_read = entry.status == "read";
+                let is_read = pending_read
+                    .get(&entry.id)
+                    .copied()
+                    .unwrap_or(entry.status == "read");
+                let is_starred = pending_starred
+                    .get(&entry.id)
+                    .copied()
+                    .unwrap_or(entry.starred);
                 let existing: Option<(
                     i64,
                     Option<String>,
@@ -531,7 +616,7 @@ impl Store {
                     let content_changed = stored_hash.as_deref() != Some(remote_hash.as_str());
                     let title_changed = old_title != entry.title;
                     let author_changed = old_author != entry.author;
-                    let status_changed = old_is_read != is_read || old_is_starred != entry.starred;
+                    let status_changed = old_is_read != is_read || old_is_starred != is_starred;
                     let changed = content_changed
                         || title_changed
                         || old_url != entry.url
@@ -565,7 +650,7 @@ impl Store {
                                 prepared.compressed_source,
                                 remote_hash,
                                 is_read,
-                                entry.starred,
+                                is_starred,
                                 article_id,
                             ],
                         )?;
@@ -581,7 +666,7 @@ impl Store {
                                 entry.author,
                                 entry.published_at,
                                 is_read,
-                                entry.starred,
+                                is_starred,
                                 article_id,
                             ],
                         )?;
@@ -609,7 +694,7 @@ impl Store {
                             prepared.html,
                             prepared.compressed_source,
                             is_read,
-                            entry.starred,
+                            is_starred,
                             entry.id,
                             remote_hash,
                         ],

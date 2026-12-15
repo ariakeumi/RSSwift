@@ -208,8 +208,11 @@ impl AppServices {
     }
 
     pub fn send(&self, command: Command) {
-        let queued =
-            QueuedCommand::capture(&read_lock(&self.workspace, "active workspace"), command);
+        self.send_in(&read_lock(&self.workspace, "active workspace"), command);
+    }
+
+    pub(crate) fn send_in(&self, workspace: &str, command: Command) {
+        let queued = QueuedCommand::capture(workspace, command);
         if let Err(error) = self.sender.try_send(queued) {
             let (command, message) = match error {
                 mpsc::error::TrySendError::Full(command) => (
@@ -227,7 +230,11 @@ impl AppServices {
 
     pub fn cancel_article_work(&self, article_id: i64) {
         let workspace = read_lock(&self.workspace, "active workspace").clone();
-        cancel_article_work(&self.article_work_cancellations, &workspace, article_id);
+        self.cancel_article_work_in(&workspace, article_id);
+    }
+
+    pub(crate) fn cancel_article_work_in(&self, workspace: &str, article_id: i64) {
+        cancel_article_work(&self.article_work_cancellations, workspace, article_id);
     }
 
     pub fn set_workspace(&self, workspace: &str) {

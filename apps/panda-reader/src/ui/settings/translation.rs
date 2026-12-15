@@ -1,5 +1,6 @@
 use super::Settings;
 use crate::ui::components::text_input;
+use crate::ui::i18n;
 use crate::ui::window::ReaderWindow;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
@@ -105,22 +106,27 @@ impl Settings {
                     .text_color(cx.theme().muted_foreground)
                     .child(div().child(owner.t("Translation usage (daily)")))
                     .children(owner.title_translation_usage.iter().map(|usage| {
+                        let language = owner.preferences.language;
+                        let provider = Provider::ALL
+                            .iter()
+                            .find(|provider| provider.id() == usage.provider)
+                            .map_or(usage.provider.as_str(), |provider| provider.display_name());
+                        let summary = format!(
+                            "{} · {} · {} · {}",
+                            usage.day,
+                            i18n::text(language, provider),
+                            i18n::format(language, "{} requests", usage.requests),
+                            i18n::format(language, "{} chars", usage.characters),
+                        );
                         let token_usage = usage.input_tokens + usage.output_tokens;
                         div().child(if token_usage > 0 {
                             format!(
-                                "{} · {} · {} requests · {} chars · {} input / {} output tokens",
-                                usage.day,
-                                usage.provider,
-                                usage.requests,
-                                usage.characters,
-                                usage.input_tokens,
-                                usage.output_tokens
+                                "{summary} · {} / {}",
+                                i18n::format(language, "{} input tokens", usage.input_tokens),
+                                i18n::format(language, "{} output tokens", usage.output_tokens),
                             )
                         } else {
-                            format!(
-                                "{} · {} · {} requests · {} chars",
-                                usage.day, usage.provider, usage.requests, usage.characters
-                            )
+                            summary
                         })
                     })),
             )

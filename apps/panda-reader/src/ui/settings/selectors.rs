@@ -166,13 +166,30 @@ impl SearchableListItem for LanguageOption {
     }
 }
 
-impl SearchableListItem for LibrarySource {
-    type Value = Self;
-    fn title(&self) -> SharedString {
-        SharedString::from(self.label())
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::ui) struct LibrarySourceOption {
+    source: LibrarySource,
+    language: Language,
+}
+
+impl LibrarySourceOption {
+    pub(in crate::ui) fn all(language: Language) -> Vec<Self> {
+        LibrarySource::ALL
+            .into_iter()
+            .map(|source| Self { source, language })
+            .collect()
     }
+}
+
+impl SearchableListItem for LibrarySourceOption {
+    type Value = LibrarySource;
+
+    fn title(&self) -> SharedString {
+        SharedString::from(i18n::text(self.language, self.source.label()))
+    }
+
     fn value(&self) -> &Self::Value {
-        self
+        &self.source
     }
 }
 

@@ -141,7 +141,12 @@ pub fn reset_provider_sync_state(path: &Path) -> anyhow::Result<()> {
         |row| row.get(0),
     )?;
     if has_remote {
-        for column in ["sync_cursor", "last_sync_at", "last_full_sync_at"] {
+        for column in [
+            "sync_cursor",
+            "last_sync_at",
+            "last_full_sync_at",
+            "last_reading_state_sync_at",
+        ] {
             let exists: bool = transaction.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pragma_table_info('remote_state') WHERE name=?1)",
                 [column],

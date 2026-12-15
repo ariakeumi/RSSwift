@@ -20,6 +20,10 @@ use std::rc::Rc;
 use super::rows::{SidebarRow, sidebar_rows};
 use super::state::{Sidebar, SidebarEvent};
 
+const SIDEBAR_TEXT_SIZE: f32 = 14.;
+const SIDEBAR_UNREAD_SIZE: f32 = SIDEBAR_TEXT_SIZE - 1.;
+const SIDEBAR_FEED_ICON_SIZE: f32 = 22.;
+
 impl SidebarRow {
     fn height(&self) -> f32 {
         match self {
@@ -58,7 +62,6 @@ impl Render for FolderDragPreview {
             .bg(cx.theme().sidebar_accent)
             .text_color(cx.theme().sidebar_accent_foreground)
             .text_sm()
-            .child(bundled_icon(BundledIcon::Folder).small())
             .child(self.name.clone())
     }
 }
@@ -71,7 +74,6 @@ impl Sidebar {
         language: crate::app::preferences::Language,
         local: bool,
         feed: &Feed,
-        nested: bool,
         selected_scope: &Scope,
         cx: &mut Context<Sidebar>,
     ) -> impl IntoElement {
@@ -107,7 +109,6 @@ impl Sidebar {
                     .min_w_0()
                     .items_center()
                     .gap_2()
-                    .when(nested, |row| row.pl_5())
                     .px_2()
                     .py_1()
                     .cursor_pointer()
@@ -132,7 +133,8 @@ impl Sidebar {
                             let avatar = avatar.clone();
                             move || {
                                 div()
-                                    .size(px(20.))
+                                    .size(px(SIDEBAR_FEED_ICON_SIZE))
+                                    .flex_shrink_0()
                                     .rounded(px(4.))
                                     .flex()
                                     .items_center()
@@ -152,14 +154,14 @@ impl Sidebar {
                                 let loading_avatar = avatar.clone();
                                 img(path)
                                     .id(("feed-icon", id as u64))
-                                    .size(px(20.))
-                                    .rounded(px(4.))
-                                    .overflow_hidden()
-                                    .object_fit(ObjectFit::Cover)
+                                    .size(px(SIDEBAR_FEED_ICON_SIZE))
+                                    .flex_shrink_0()
+                                    .object_fit(ObjectFit::Contain)
                                     .with_fallback(letter)
                                     .with_loading(move || {
                                         div()
-                                            .size(px(20.))
+                                            .size(px(SIDEBAR_FEED_ICON_SIZE))
+                                            .flex_shrink_0()
                                             .rounded(px(4.))
                                             .flex()
                                             .items_center()
@@ -183,11 +185,7 @@ impl Sidebar {
                             .child(
                                 div()
                                     .overflow_hidden()
-                                    .text_size(px(if cfg!(target_os = "macos") {
-                                        15.
-                                    } else {
-                                        13.
-                                    }))
+                                    .text_size(px(SIDEBAR_TEXT_SIZE))
                                     .truncate()
                                     .child(feed.title.clone()),
                             )
@@ -205,7 +203,8 @@ impl Sidebar {
                     .when(feed.unread > 0, |row| {
                         row.child(
                             div()
-                                .text_size(px(if cfg!(target_os = "macos") { 14. } else { 12. }))
+                                .flex_shrink_0()
+                                .text_size(px(SIDEBAR_UNREAD_SIZE))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(feed.unread.to_string()),
                         )
@@ -230,7 +229,6 @@ impl Sidebar {
         unread: i64,
         folder_collapsed: bool,
         selected: bool,
-        selected_icon: &str,
         language: crate::app::preferences::Language,
         cx: &mut Context<Sidebar>,
     ) -> impl IntoElement {
@@ -238,8 +236,6 @@ impl Sidebar {
         let folder_for_toggle = folder.to_owned();
         let folder_for_drop = folder.to_owned();
         let folder_for_menu = folder.to_owned();
-        let selected_icon = selected_icon.to_owned();
-        let folder_icon = crate::ui::context_menus::folder_icon_element(&selected_icon);
         let folder_key = {
             use std::hash::{Hash, Hasher};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -285,15 +281,12 @@ impl Sidebar {
                     cx,
                 );
             })
-            .context_menu(move |menu, window, cx| {
+            .context_menu(move |menu, _, _| {
                 crate::ui::context_menus::folder_context_menu(
                     menu,
-                    window,
-                    cx,
                     &folder_for_menu,
                     &menu_emit,
                     language,
-                    &selected_icon,
                 )
             })
             .child(
@@ -332,18 +325,20 @@ impl Sidebar {
                     .pr_2()
                     .py_1()
                     .cursor_pointer()
-                    .when(!cfg!(target_os = "macos"), |row| row.child(folder_icon))
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .overflow_hidden()
-                            .text_size(px(if cfg!(target_os = "macos") { 15. } else { 13. }))
+                            .text_size(px(SIDEBAR_TEXT_SIZE))
+                            .truncate()
                             .child(folder.to_owned()),
                     )
                     .when(unread > 0, |row| {
                         row.child(
                             div()
-                                .text_size(px(if cfg!(target_os = "macos") { 14. } else { 12. }))
+                                .flex_shrink_0()
+                                .text_size(px(SIDEBAR_UNREAD_SIZE))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(unread.to_string()),
                         )
@@ -368,7 +363,6 @@ impl Sidebar {
         let scroll = self.scroll.clone();
         let is_refreshing = self.is_refreshing;
         let language = self.language;
-        let folder_icons = self.folder_icons.clone();
         let sidebar_bg = cx.theme().sidebar;
         let sidebar_text = cx.theme().sidebar_foreground;
         let rows = sidebar_rows(
@@ -403,9 +397,7 @@ impl Sidebar {
                             return div().h(px(32.)).into_any_element();
                         }
                         match &rows[index] {
-                        SidebarRow::Feed {
-                            feed_index, nested, ..
-                        } => {
+                        SidebarRow::Feed { feed_index, .. } => {
                             let feed = this.feeds.get(*feed_index).cloned();
                             let icons_dir = this.icons_dir.clone();
                             let selected_scope = this.selected_scope.clone();
@@ -417,7 +409,6 @@ impl Sidebar {
                                     this.language,
                                     this.library_source == LibrarySource::Local,
                                     &feed,
-                                    *nested,
                                     &selected_scope,
                                     cx,
                                 )
@@ -436,7 +427,6 @@ impl Sidebar {
                             *unread,
                             *collapsed,
                             matches!(&this.selected_scope, Scope::Folder(selected) | Scope::UnreadFolder(selected) if selected == name),
-                            folder_icons.get(name).map(String::as_str).unwrap_or("folder"),
                             this.language,
                             cx,
                         )
@@ -526,7 +516,7 @@ impl Sidebar {
                                     } else {
                                         sidebar_text
                                     })
-                                    .text_size(px(15.))
+                                    .text_size(px(SIDEBAR_TEXT_SIZE))
                                     .cursor_pointer()
                                     .child(
                                         div()
@@ -576,7 +566,7 @@ impl Sidebar {
                                 .icon(bundled_icon(BundledIcon::Refresh))
                                 .tooltip(crate::ui::i18n::text(
                                     language,
-                                    "Refresh feeds (Shift-click to force refresh)",
+                                    self.library_source.refresh_tooltip(),
                                 ))
                                 .loading(is_refreshing)
                                 .on_click(move |event: &ClickEvent, _, cx| {

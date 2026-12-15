@@ -563,14 +563,9 @@ fn hash_file(path: &Path) -> Result<String, String> {
 fn package_name(version: &str, kind: InstallKind) -> String {
     match kind {
         InstallKind::WindowsSetup => format!("panda-reader-{version}-windows-x86_64-setup.exe"),
-        InstallKind::MacAppZip => format!(
-            "panda-reader-{version}-macos-{}.zip",
-            if cfg!(target_arch = "aarch64") {
-                "arm64"
-            } else {
-                "x86_64"
-            }
-        ),
+        // The previous updater looks for a different filename and prompts
+        // for a manual upgrade instead of installing on an older macOS.
+        InstallKind::MacAppZip => format!("panda-reader-{version}-macos27-arm64.zip"),
         InstallKind::LinuxAppImage => format!("panda-reader-{version}-linux-x86_64.AppImage"),
     }
 }

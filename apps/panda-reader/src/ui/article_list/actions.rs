@@ -88,6 +88,7 @@ impl ReaderWindow {
     }
 
     pub(in crate::ui) fn load_snapshot_page(&mut self, append: bool, cx: &mut Context<Self>) {
+        let source = self.settings.library_source;
         let (revision, after, scope, search, is_empty) = self.update_article_list(cx, |list, _| {
             if !append {
                 list.pending_navigation = None;
@@ -158,10 +159,7 @@ impl ReaderWindow {
                                 .iter()
                                 .map(|feed| (feed.id, feed.title.clone()))
                                 .collect();
-                            this.sidebar.update(cx, |sidebar, cx| {
-                                sidebar.feeds = snapshot.feeds;
-                                cx.notify();
-                            });
+                            this.set_sidebar_feeds(source, snapshot.feeds, cx);
                             this.update_article_list(cx, |list, _| {
                                 list.feed_titles = feed_titles;
                                 list.feed_sites = feed_sites;

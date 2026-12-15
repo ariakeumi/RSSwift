@@ -1,4 +1,4 @@
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Feed {
     pub id: i64,
     pub title: String,
@@ -13,13 +13,14 @@ pub struct Feed {
     pub auto_translate: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FeedReadingSetting {
     AutoExtractFullText,
     AutoTranslate,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct ArticleSummary {
     pub id: i64,
     pub feed_id: i64,
@@ -42,7 +43,7 @@ pub struct ArticleSummary {
     pub auto_translated_title_source_hash: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct TranslationUsage {
     pub day: String,
     pub provider: String,
@@ -195,7 +196,8 @@ pub struct Article {
     pub translation_source_hash: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Scope {
     #[default]
     All,
@@ -229,7 +231,8 @@ impl Scope {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MarkField {
     Read,
     Starred,
@@ -237,7 +240,7 @@ pub enum MarkField {
 }
 
 /// Keyset cursor for article list pages (`ORDER BY published_at DESC, id DESC`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct ArticleCursor {
     pub published_at: Option<String>,
     pub id: i64,
@@ -252,7 +255,7 @@ impl ArticleCursor {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct ReaderSnapshot {
     pub feeds: Vec<Feed>,
     pub articles: Vec<ArticleSummary>,

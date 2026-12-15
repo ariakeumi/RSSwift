@@ -27,7 +27,7 @@ const BUILTIN_WIKI_CATEAT_MANIFEST: &str =
 const BUILTIN_WIKI_CATEAT_RULES: &str =
     include_str!("../../../plugins/builtin.wiki-cateat/rules.toml");
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct PluginSummary {
     pub manifest: PluginManifest,
     pub enabled: bool,

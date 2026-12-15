@@ -26,10 +26,10 @@ pub(super) fn add_feed(
                 &workspace,
                 &database,
                 &remote,
-                kind,
                 &detailed_logging,
                 runtime,
                 &None,
+                false,
             )
             .map(|_| ())?;
         } else if provider.is_some() {
@@ -177,10 +177,10 @@ pub(super) fn import_opml(
                 &workspace,
                 &database,
                 &remote,
-                kind,
                 &detailed_logging,
                 runtime,
                 &None,
+                false,
             )
             .map(|outcome| outcome.saved)
         } else if provider.is_some() {

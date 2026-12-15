@@ -3,7 +3,7 @@ mod rows;
 
 use panda_core::{Feed, Scope};
 use rows::next_subscription_scope;
-use rows::{SidebarRow, sidebar_feed_at, sidebar_rows};
+use rows::{SidebarRow, expand_folders_with_new_feeds, sidebar_feed_at, sidebar_rows};
 
 fn feed(id: i64, folder: Option<&str>, unread: i64) -> Feed {
     Feed {
@@ -21,6 +21,34 @@ fn feed(id: i64, folder: Option<&str>, unread: i64) -> Feed {
 }
 
 #[test]
+fn new_subscriptions_open_their_folder_once() {
+    let previous = vec![feed(1, Some("News"), 0), feed(2, Some("Tech"), 0)];
+    let feeds = vec![
+        feed(1, Some("News"), 3),
+        feed(2, Some("Tech"), 0),
+        feed(3, Some("Tech"), 1),
+        feed(4, None, 0),
+    ];
+    let mut collapsed = vec!["News".into(), "Tech".into()];
+
+    assert!(expand_folders_with_new_feeds(
+        &mut collapsed,
+        &previous,
+        &feeds
+    ));
+    assert_eq!(collapsed, ["News"]);
+    assert_eq!(sidebar_feed_at(&feeds, &[], &collapsed, true, 0), Some(3));
+
+    collapsed.push("Tech".into());
+    assert!(!expand_folders_with_new_feeds(
+        &mut collapsed,
+        &feeds,
+        &feeds
+    ));
+    assert_eq!(collapsed, ["News", "Tech"]);
+}
+
+#[test]
 fn unread_hides_read_feeds_and_empty_folders_then_updates_with_counts() {
     let mut feeds = vec![
         feed(1, None, 0),
@@ -34,7 +62,6 @@ fn unread_hides_read_feeds_and_empty_folders_then_updates_with_counts() {
         vec![
             SidebarRow::Feed {
                 feed_index: 1,
-                nested: false,
                 has_error: false
             },
             SidebarRow::Folder {
@@ -44,7 +71,6 @@ fn unread_hides_read_feeds_and_empty_folders_then_updates_with_counts() {
             },
             SidebarRow::Feed {
                 feed_index: 3,
-                nested: true,
                 has_error: false
             },
         ]
@@ -82,7 +108,6 @@ fn unread_preserves_folder_order_collapse_and_feed_errors() {
             },
             SidebarRow::Feed {
                 feed_index: 0,
-                nested: true,
                 has_error: true
             },
         ]

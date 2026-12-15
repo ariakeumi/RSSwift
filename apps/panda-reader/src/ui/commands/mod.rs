@@ -2,8 +2,8 @@
 
 mod catalog;
 mod dispatch;
-mod navigation;
 pub(in crate::ui) mod keymap;
+mod navigation;
 mod palette;
 
 pub(in crate::ui) use catalog::CommandKind;

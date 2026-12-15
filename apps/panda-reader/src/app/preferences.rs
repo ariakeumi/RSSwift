@@ -99,6 +99,13 @@ pub enum LibrarySource {
 }
 
 impl LibrarySource {
+    pub fn refresh_tooltip(self) -> &'static str {
+        match self {
+            Self::FreshRss => "Refresh feeds (Shift-click for a full sync)",
+            _ => "Refresh feeds (Shift-click to force refresh)",
+        }
+    }
+
     pub const ALL: [Self; 3] = [Self::Local, Self::Miniflux, Self::FreshRss];
 
     pub fn index(self) -> usize {
@@ -155,6 +162,8 @@ pub struct Preferences {
     /// Font family used by article titles and body text.
     pub reader_font_family: ReaderFontFamily,
     pub reader_font_size: f32,
+    /// macOS article title size. Older preferences derive it from the body size.
+    pub reader_title_font_size: Option<f32>,
     pub reader_line_height: f32,
     pub reader_content_width: f32,
     pub reader_paragraph_spacing: f32,
@@ -210,7 +219,7 @@ impl Default for Preferences {
             theme: DEFAULT_THEME_ID.into(),
             sidebar_collapsed: false,
             show_app_icon: false,
-            ui_font_size: 15.,
+            ui_font_size: if cfg!(target_os = "macos") { 18. } else { 15. },
             article_list_font_family: String::new(),
             article_list_font_size: 15.,
             reader_font_family: if cfg!(target_os = "macos") {
@@ -219,6 +228,7 @@ impl Default for Preferences {
                 ReaderFontFamily::Serif
             },
             reader_font_size: 19.,
+            reader_title_font_size: None,
             reader_line_height: 1.65,
             reader_content_width: if cfg!(target_os = "macos") {
                 800.
@@ -385,6 +395,28 @@ fn replace_file(source: &Path, destination: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reader_font_sizes_round_trip_in_preferences_and_backups() {
+        let mut preferences: Preferences =
+            serde_json::from_str(r#"{"reader_font_size":22}"#).unwrap();
+        assert_eq!(preferences.reader_font_size, 22.);
+        assert_eq!(preferences.reader_title_font_size, None);
+
+        preferences.reader_title_font_size = Some(36.);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        preferences.save(&path).unwrap();
+        let saved = Preferences::load(&path);
+        assert_eq!(saved.reader_font_size, 22.);
+        assert_eq!(saved.reader_title_font_size, Some(36.));
+
+        let backup = panda_backup::safe_preferences(&serde_json::to_value(&saved).unwrap());
+        let restored: Preferences = serde_json::from_value(backup).unwrap();
+        assert_eq!(restored.reader_font_size, 22.);
+        assert_eq!(restored.reader_title_font_size, Some(36.));
+    }
 
     #[test]
     fn title_translation_defaults_off_and_survives_preference_round_trip() {
