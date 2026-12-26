@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Readers. Issues and pull requests are welcome.
+Thanks for helping improve RSSwift. Issues and pull requests are welcome.
 
 ## Development checks
 

@@ -16,7 +16,6 @@ use std::{borrow::Cow, path::PathBuf, rc::Rc};
 gpui_kit::assets::icon_assets!(
     pub(crate) ExtraIcons,
     [
-        PanelLeft,
         Plus,
         RefreshCw,
         Folder,
@@ -58,7 +57,7 @@ pub fn run() {
     let config = match AppConfig::load() {
         Ok(config) => config,
         Err(error) => {
-            eprintln!("Could not start Readers: {error:#}");
+            eprintln!("Could not start RSSwift: {error:#}");
             return;
         }
     };
@@ -216,7 +215,7 @@ impl ReaderApplication {
             app_id: Some("li.baka.reader".into()),
             icon: Some(std::sync::Arc::new(
                 image::load_from_memory(include_bytes!("../../assets/app-icon.png"))
-                    .expect("failed to decode Readers icon")
+                    .expect("failed to decode RSSwift icon")
                     .into_rgba8(),
             )),
             ..if cfg!(target_os = "macos") {
@@ -240,7 +239,7 @@ impl ReaderApplication {
             }
         };
         cx.open_window(options, move |window, cx| {
-            window.set_window_title("Readers");
+            window.set_window_title("RSSwift");
             let reader = cx.new(|cx| {
                 ui::ReaderWindow::new(
                     window,
@@ -264,7 +263,7 @@ impl ReaderApplication {
                 root
             })
         })
-        .expect("failed to open Readers window");
+        .expect("failed to open RSSwift window");
         cx.activate(true);
     }
 }

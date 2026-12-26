@@ -6,7 +6,7 @@ struct ReadersApp: App {
     @State private var model = ReaderModel()
 
     var body: some Scene {
-        Window("Readers", id: "reader") {
+        Window("RSSwift", id: "reader") {
             ReaderWindow(model: model)
                 .frame(minWidth: 720, minHeight: 440)
                 .windowFullScreenBehavior(.enabled)

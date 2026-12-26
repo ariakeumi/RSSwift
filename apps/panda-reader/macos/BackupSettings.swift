@@ -98,7 +98,7 @@ struct BackupSettings: View {
                 history = []
             }
         }
-        .alert(model.text("Confirm Readers backup restore"), isPresented: Binding(
+        .alert(model.text("Confirm RSSwift backup restore"), isPresented: Binding(
             get: { pendingImport != nil || pendingRestore != nil },
             set: { if !$0 { pendingImport = nil; pendingRestore = nil } }
         )) {
@@ -125,7 +125,7 @@ struct BackupSettings: View {
     private func chooseExport() async {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.init(filenameExtension: "pdbk") ?? .data]
-        panel.nameFieldStringValue = "Readers-\(mode).pdbk"
+        panel.nameFieldStringValue = "RSSwift-\(mode).pdbk"
         guard await panel.begin() == .OK, let url = panel.url else { return }
         busy = true
         defer { busy = false }
@@ -153,7 +153,7 @@ struct BackupSettings: View {
             let result: RestoreResult = try await Backend.call(operation, args)
             password = ""
             if result.restart {
-                status = model.text("Full backup validated and staged. Restart Readers to complete the restore.")
+                status = model.text("Full backup validated and staged. Restart RSSwift to complete the restore.")
             } else {
                 status = model.text("Configuration restored") + " · " + (result.count ?? 0).formatted()
                 try await model.loadSettings()
@@ -223,7 +223,7 @@ private struct CloudTarget: Codable, Sendable {
             values["endpoint"] = endpoint.flatMap { $0.isEmpty ? nil : $0 }
             values["region"] = region ?? ""
             values["bucket"] = bucket ?? ""
-            values["prefix"] = prefix ?? "Readers"
+            values["prefix"] = prefix ?? "RSSwift"
             values["access_key"] = accessKey ?? ""
             values["secret_key"] = secretKey ?? ""
             values["session_token"] = sessionToken.flatMap { $0.isEmpty ? nil : $0 }
@@ -232,7 +232,7 @@ private struct CloudTarget: Codable, Sendable {
             values["endpoint"] = endpoint ?? ""
             values["username"] = username ?? ""
             values["password"] = password ?? ""
-            values["directory"] = directory ?? "Readers"
+            values["directory"] = directory ?? "RSSwift"
         }
         try Patch(values: values).encode(to: encoder)
     }

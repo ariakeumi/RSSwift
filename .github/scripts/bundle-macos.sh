@@ -14,7 +14,7 @@ cd "$ROOT"
 VERSION="$(bash "$ROOT/.github/scripts/version.sh")"
 NAME="panda-reader-${VERSION}-macos-${ARCH}"
 UPDATE_ZIP="dist/panda-reader-${VERSION}-macos27-${ARCH}.zip"
-APP="dist/Readers.app"
+APP="dist/RSSwift.app"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Third-Party-Asset-Licenses/fonts"
@@ -38,8 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Readers</string>
-    <key>CFBundleDisplayName</key><string>Readers</string>
+    <key>CFBundleName</key><string>RSSwift</string>
+    <key>CFBundleDisplayName</key><string>RSSwift</string>
     <key>CFBundleIdentifier</key><string>li.baka.reader</string>
     <key>CFBundleVersion</key><string>${VERSION}</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
@@ -84,7 +84,11 @@ fi
 
 printf 'macOS artifact signing status: %s\n' "$SIGNING_STATUS" > "dist/${NAME}-signing-status.txt"
 
-ditto -c -k --keepParent "$APP" "$UPDATE_ZIP"
+# Older updaters look for Readers.app inside the update archive.
+UPDATE_STAGE="$(mktemp -d)"
+ditto "$APP" "$UPDATE_STAGE/Readers.app"
+ditto -c -k --keepParent "$UPDATE_STAGE/Readers.app" "$UPDATE_ZIP"
+rm -rf "$UPDATE_STAGE"
 test -s "$UPDATE_ZIP"
 ZIP_CHECK="$(mktemp -d)"
 ditto -x -k "$UPDATE_ZIP" "$ZIP_CHECK"
@@ -95,7 +99,7 @@ rm -rf "$ZIP_CHECK"
 DMG_STAGE="$(mktemp -d)"
 cp -R "$APP" "$DMG_STAGE/"
 ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create -volname "Readers" -srcfolder "$DMG_STAGE" -ov -format UDZO "dist/${NAME}.dmg"
+hdiutil create -volname "RSSwift" -srcfolder "$DMG_STAGE" -ov -format UDZO "dist/${NAME}.dmg"
 rm -rf "$DMG_STAGE"
 test -s "dist/${NAME}.dmg"
 hdiutil verify "dist/${NAME}.dmg"

@@ -340,7 +340,7 @@ impl Backend {
         self.services.send_in(source.workspace(), command(reply));
         response
             .blocking_recv()
-            .context("Readers background services stopped")?
+            .context("RSSwift background services stopped")?
             .map_err(|error| anyhow!(error))
     }
 
@@ -889,7 +889,7 @@ unsafe extern "C" fn readers_native_request(request: *const c_char) -> *mut c_ch
         }
         let guard = STARTUP
             .lock()
-            .map_err(|_| anyhow!("Readers startup is unavailable"))?;
+            .map_err(|_| anyhow!("RSSwift startup is unavailable"))?;
         if BACKEND.get().is_none() {
             let backend = Backend::start()?;
             let _ = BACKEND.set(backend);
@@ -897,7 +897,7 @@ unsafe extern "C" fn readers_native_request(request: *const c_char) -> *mut c_ch
         drop(guard);
         BACKEND
             .get()
-            .context("Readers startup did not complete")?
+            .context("RSSwift startup did not complete")?
             .execute(request)
     });
     let reply = match outcome {
@@ -905,7 +905,7 @@ unsafe extern "C" fn readers_native_request(request: *const c_char) -> *mut c_ch
         Ok(Err(error)) => {
             json!({"error": services::redact_diagnostic_message(&format!("{error:#}"))})
         }
-        Err(_) => json!({"error": "Readers background services encountered an unexpected error"}),
+        Err(_) => json!({"error": "RSSwift background services encountered an unexpected error"}),
     };
     c_string(reply.to_string())
 }

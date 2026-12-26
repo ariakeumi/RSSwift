@@ -77,7 +77,7 @@ enum ReaderAction: String, CaseIterable, Identifiable {
         case .settings: "Settings"
         case .appearance: "Appearance"
         case .reading: "Reading"
-        case .about: "About Readers"
+        case .about: "About RSSwift"
         case .keyboard: "Keyboard Shortcuts"
         }
     }

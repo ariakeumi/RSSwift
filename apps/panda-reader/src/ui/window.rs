@@ -240,7 +240,6 @@ impl ReaderWindow {
                         cx.notify();
                     }
                     super::article_list::ArticleListEvent::MarkAllRead => this.mark_all_read(cx),
-                    super::article_list::ArticleListEvent::ToggleSidebar => this.toggle_sidebar(cx),
                     super::article_list::ArticleListEvent::LoadMoreArticles => {
                         this.load_more_articles(cx)
                     }
@@ -665,8 +664,6 @@ impl ReaderWindow {
     }
 
     fn render_title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let collapsed = self.preferences.sidebar_collapsed;
-        let open = self.settings.open;
         let title_bar_left_padding = if cfg!(target_os = "macos") {
             // Leave room for the native traffic lights provided by GPUI's title bar.
             px(76.)
@@ -715,7 +712,7 @@ impl ReaderWindow {
                             .pl_2()
                             .text_sm()
                             .font_semibold()
-                            .child("Readers")
+                            .child("RSSwift")
                             .window_control_area(WindowControlArea::Drag)
                             .on_mouse_down(MouseButton::Left, |_, window, _| {
                                 window.start_window_move();
@@ -739,25 +736,7 @@ impl ReaderWindow {
                                     cx.notify();
                                 })),
                         ),
-                    )
-                    .when(!open, |row| {
-                        row.child(
-                            div().occlude().child(
-                                Button::new("toggle-sidebar")
-                                    .small()
-                                    .ghost()
-                                    .icon(bundled_icon(BundledIcon::PanelLeft))
-                                    .tooltip(self.t(if collapsed {
-                                        "Expand sidebar"
-                                    } else {
-                                        "Collapse sidebar"
-                                    }))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)),
-                                    ),
-                            ),
-                        )
-                    }),
+                    ),
             )
             .child(
                 div()

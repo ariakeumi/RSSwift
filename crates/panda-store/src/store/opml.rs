@@ -72,7 +72,7 @@ impl Store {
         }
         let mut document = OPML {
             head: Some(Head {
-                title: Some("Panda Reader subscriptions".into()),
+                title: Some("RSSwift subscriptions".into()),
                 ..Head::default()
             }),
             ..OPML::default()

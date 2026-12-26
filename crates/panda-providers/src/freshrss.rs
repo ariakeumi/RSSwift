@@ -592,7 +592,7 @@ impl FreshRss {
             .collect();
         Ok(opml::OPML {
             head: Some(opml::Head {
-                title: Some("Panda Reader subscriptions".into()),
+                title: Some("RSSwift subscriptions".into()),
                 ..opml::Head::default()
             }),
             body: opml::Body { outlines },

@@ -132,7 +132,7 @@ impl AppServices {
                     let writer = match DbWriter::start(path.clone()) {
                         Ok(writer) => writer,
                         Err(error) => {
-                            eprintln!("could not start Readers database writer: {error:#}");
+                            eprintln!("could not start RSSwift database writer: {error:#}");
                             return;
                         }
                     };
@@ -196,7 +196,7 @@ impl AppServices {
                     }
                 });
             })
-            .expect("failed to start Readers services thread");
+            .expect("failed to start RSSwift services thread");
         Self {
             sender,
             workspace,
@@ -217,11 +217,11 @@ impl AppServices {
             let (command, message) = match error {
                 mpsc::error::TrySendError::Full(command) => (
                     command,
-                    "Readers is busy; the command queue is full".to_owned(),
+                    "RSSwift is busy; the command queue is full".to_owned(),
                 ),
                 mpsc::error::TrySendError::Closed(command) => (
                     command,
-                    "Readers background services are unavailable".to_owned(),
+                    "RSSwift background services are unavailable".to_owned(),
                 ),
             };
             command.command.reject(message);
@@ -467,7 +467,7 @@ pub(super) fn install_community_plugin(
             let app_version = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
             if semver::Version::parse(&plugin.min_app_version)? > app_version {
                 bail!(
-                    "{} requires Readers {}, but this app is {}",
+                    "{} requires RSSwift {}, but this app is {}",
                     plugin.name,
                     plugin.min_app_version,
                     app_version

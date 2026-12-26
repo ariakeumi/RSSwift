@@ -92,7 +92,7 @@ fn poster_svg(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{render_width}" height="{render_height}" viewBox="0 0 {POSTER_WIDTH} {height}">
 <rect width="100%" height="100%" fill="{background}"/>
 <image x="120" y="118" width="42" height="42" preserveAspectRatio="xMidYMid meet" href="data:image/png;base64,{app_icon_data}"/>
-<text x="178" y="151" fill="{accent}" stroke="{accent}" stroke-width="0.3" paint-order="stroke fill" font-size="23" font-weight="800" letter-spacing="3" font-family="{font}">PANDA READER · BAMBOO LEAF</text>
+<text x="178" y="151" fill="{accent}" stroke="{accent}" stroke-width="0.3" paint-order="stroke fill" font-size="23" font-weight="800" letter-spacing="3" font-family="{font}">RSSwift · BAMBOO LEAF</text>
 "##,
     );
     for (index, line) in before_lines.iter().enumerate() {
@@ -333,7 +333,7 @@ mod tests {
         let logo_at = svg
             .find("<image x=\"120\" y=\"118\"")
             .expect("Reader logo should be in the header");
-        let brand_at = svg.find("PANDA READER · BAMBOO LEAF").unwrap();
+        let brand_at = svg.find("RSSwift · BAMBOO LEAF").unwrap();
         assert!(logo_at < brand_at);
         assert!(!svg.contains("id=\"feed-icon\""));
         assert!(svg.contains("<text x=\"120\""));

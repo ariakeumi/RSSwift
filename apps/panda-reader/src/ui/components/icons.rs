@@ -3,7 +3,6 @@ use std::sync::{Arc, LazyLock};
 
 #[derive(Clone, Copy)]
 pub(in crate::ui) enum BundledIcon {
-    PanelLeft,
     Plus,
     Refresh,
     Settings,
@@ -31,7 +30,6 @@ pub(in crate::ui) fn bundled_icon(icon: BundledIcon) -> Icon {
     use gpui_kit::assets::IconName;
 
     match icon {
-        BundledIcon::PanelLeft => Icon::new(IconName::PanelLeft),
         BundledIcon::Plus => Icon::new(IconName::Plus),
         BundledIcon::Refresh => Icon::new(IconName::RefreshCw),
         BundledIcon::Settings => Icon::new(IconName::Settings),

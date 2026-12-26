@@ -1,4 +1,4 @@
-; Readers Windows installer (Inno Setup 6).
+; RSSwift Windows installer (Inno Setup 6).
 ; Compiled by bundle-windows.ps1 with /D defines:
 ;   AppVersion, VersionInfoVersion, StageDir, OutputDir, OutputName
 
@@ -11,14 +11,14 @@
 
 [Setup]
 AppId={{B7E2C4A1-9F38-4D6E-A1C5-8E2F0D47B9C3}
-AppName=Readers
+AppName=RSSwift
 AppVersion={#AppVersion}
 VersionInfoVersion={#VersionInfoVersion}
-AppPublisher=Readers contributors
+AppPublisher=RSSwift contributors
 AppPublisherURL=https://github.com/yuhangch/panda-reader
 AppSupportURL=https://github.com/yuhangch/panda-reader/issues
 AppUpdatesURL=https://github.com/yuhangch/panda-reader/releases
-DefaultDirName={autopf}\Readers
+DefaultDirName={autopf}\RSSwift
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -54,11 +54,11 @@ Source: "{#StageDir}\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignorev
 Source: "{#StageDir}\THIRD_PARTY_ASSET_LICENSES\*"; DestDir: "{app}\THIRD_PARTY_ASSET_LICENSES"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Readers"; Filename: "{app}\readers.exe"
-Name: "{autodesktop}\Readers"; Filename: "{app}\readers.exe"; Tasks: desktopicon
+Name: "{autoprograms}\RSSwift"; Filename: "{app}\readers.exe"
+Name: "{autodesktop}\RSSwift"; Filename: "{app}\readers.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\readers.exe"; Description: "{cm:LaunchProgram,Readers}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\readers.exe"; Description: "{cm:LaunchProgram,RSSwift}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function HasLegacyExecutable: Boolean;

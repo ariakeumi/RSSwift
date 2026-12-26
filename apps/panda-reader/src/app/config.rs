@@ -147,7 +147,7 @@ impl InstanceLock {
             // SAFETY: `name` is NUL-terminated and remains alive during the call.
             unsafe { SetLastError(0) };
             let handle: HANDLE = unsafe { CreateMutexW(std::ptr::null(), 1, name.as_ptr()) };
-            anyhow::ensure!(!handle.is_null(), "could not acquire the Readers data lock");
+            anyhow::ensure!(!handle.is_null(), "could not acquire the RSSwift data lock");
             // CreateMutexW grants ownership to this process when it creates the
             // mutex. Existing mutexes are created without initial ownership.
             let error = unsafe { GetLastError() };
@@ -155,7 +155,7 @@ impl InstanceLock {
                 unsafe {
                     windows_sys::Win32::Foundation::CloseHandle(handle);
                 }
-                anyhow::bail!("another Readers instance is using this data directory");
+                anyhow::bail!("another RSSwift instance is using this data directory");
             }
             Ok(Self { handle })
         }
@@ -179,7 +179,7 @@ impl InstanceLock {
             };
             anyhow::ensure!(
                 result == 0,
-                "another Readers instance is using this data directory"
+                "another RSSwift instance is using this data directory"
             );
             Ok(Self { file })
         }
@@ -221,12 +221,12 @@ fn apply_pending_restore(data_dir: &std::path::Path, database: &std::path::Path)
         if prefs_pending.exists() {
             let prefs = data_dir.join("preferences.json");
             if let Err(error) = std::fs::rename(&prefs_pending, &prefs) {
-                eprintln!("could not finish restored Readers preferences: {error}");
+                eprintln!("could not finish restored RSSwift preferences: {error}");
                 return;
             }
         }
         if let Err(error) = apply_pending_public_translator(data_dir) {
-            eprintln!("could not finish restored Readers translator settings: {error:#}");
+            eprintln!("could not finish restored RSSwift translator settings: {error:#}");
             return;
         }
         let _ = std::fs::remove_file(ready);
@@ -292,7 +292,7 @@ fn apply_pending_restore(data_dir: &std::path::Path, database: &std::path::Path)
         Ok(())
     })();
     if let Err(error) = result {
-        eprintln!("could not apply staged Readers restore: {error:#}");
+        eprintln!("could not apply staged RSSwift restore: {error:#}");
     }
 }
 

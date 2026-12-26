@@ -119,7 +119,7 @@ impl ReaderWindow {
                             .with_size(gpui_kit::component::Size::Medium)
                             .ghost()
                             .icon(bundled_icon(BundledIcon::Close).text_color(rgb(0xe6e7e7)))
-                            .tooltip(self.t("Back to Readers"))
+                            .tooltip(self.t("Back to RSSwift"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close_settings(window, cx);
                             })),

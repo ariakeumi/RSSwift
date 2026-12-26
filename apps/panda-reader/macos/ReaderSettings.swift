@@ -56,7 +56,7 @@ struct ReaderSettings: View {
                 .navigationTitle(model.text(model.settingsPane.rawValue))
         }
         .frame(minWidth: 710, idealWidth: 760, minHeight: 520, idealHeight: 580)
-        .alert(model.text("Readers"), isPresented: Binding(
+        .alert(model.text("RSSwift"), isPresented: Binding(
             get: { model.error != nil },
             set: { if !$0 { model.error = nil } }
         )) {
@@ -352,7 +352,7 @@ private struct AboutSettings: View {
                 HStack(spacing: 15) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 58, height: 58)
                     VStack(alignment: .leading) {
-                        Text("Readers").font(.title.bold())
+                        Text("RSSwift").font(.title.bold())
                         Text(model.version).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -375,7 +375,7 @@ private struct AboutSettings: View {
                             Button(model.text("Install on Next Launch")) { Task { await model.installUpdate(onQuit: true) } }
                         }
                     case "scheduled": Text(model.text("Update will install on next launch"))
-                    case "current": Text(model.text("Readers is up to date"))
+                    case "current": Text(model.text("RSSwift is up to date"))
                     default:
                         if let message = update.message {
                             Text(model.localizedError(message)).foregroundStyle(.secondary)

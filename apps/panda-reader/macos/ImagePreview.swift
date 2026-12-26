@@ -39,7 +39,7 @@ struct ImagePreview: View {
     private func save(_ image: NSImage) async {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "Readers.png"
+        panel.nameFieldStringValue = "RSSwift.png"
         guard await panel.begin() == .OK, let url = panel.url,
               let tiff = image.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff),

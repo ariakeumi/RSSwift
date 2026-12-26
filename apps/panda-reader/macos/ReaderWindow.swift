@@ -90,7 +90,7 @@ struct ReaderWindow: View {
         } message: {
             Text(model.title(for: model.scope))
         }
-        .alert(model.text("Readers"), isPresented: Binding(
+        .alert(model.text("RSSwift"), isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
         )) {
             Button(model.text("OK"), role: .cancel) {}
@@ -130,7 +130,7 @@ struct ReaderWindow: View {
     @ViewBuilder private var detail: some View {
         if let error = model.startupError {
             ContentUnavailableView {
-                Label(model.text("Could not start Readers"), systemImage: "exclamationmark.triangle")
+                Label(model.text("Could not start RSSwift"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text(error)
             } actions: {

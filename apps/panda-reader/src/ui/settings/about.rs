@@ -21,7 +21,7 @@ impl Settings {
     ) -> impl IntoElement {
         v_flex()
             .child(self.settings_heading(owner, "About"))
-            .child(div().pb_2().font_semibold().child("Readers"))
+            .child(div().pb_2().font_semibold().child("RSSwift"))
             .child(
                 div()
                     .text_sm()
@@ -42,7 +42,7 @@ impl Settings {
                         div()
                             .id("about-github-link")
                             .cursor_pointer()
-                            .child(owner.t("Readers on GitHub"))
+                            .child(owner.t("RSSwift on GitHub"))
                             .on_click(|_, _, cx| cx.open_url("https://github.com/yuhangch/panda-reader")),
                     )
             )
@@ -153,7 +153,7 @@ impl Settings {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(owner.t("Papr informed our feed parsing, article extraction, and store design. Readers is independently implemented and does not include papr-core.")),
+                    .child(owner.t("Papr informed our feed parsing, article extraction, and store design. RSSwift is independently implemented and does not include papr-core.")),
             )
             .child(
                 h_flex()
@@ -199,7 +199,7 @@ fn update_status(owner: &ReaderWindow, cx: &mut Context<ReaderWindow>) -> impl I
                 i18n::format(owner.preferences.language, "Downloading update {}", version)
             )
         }
-        UpdateStatus::UpToDate => owner.t("Readers is up to date.").to_owned(),
+        UpdateStatus::UpToDate => owner.t("RSSwift is up to date.").to_owned(),
         UpdateStatus::Ready(update) => i18n::format(
             owner.preferences.language,
             "Version {} is ready to install.",

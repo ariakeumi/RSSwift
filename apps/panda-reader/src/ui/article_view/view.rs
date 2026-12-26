@@ -822,7 +822,7 @@ impl ArticleView {
                         .gap_3()
                         .items_center()
                         .when(!cfg!(target_os = "macos"), |view| {
-                            view.child(div().text_base().font_semibold().child("Readers"))
+                            view.child(div().text_base().font_semibold().child("RSSwift"))
                         })
                         .when(cfg!(target_os = "macos"), |view| {
                             view.child(

@@ -112,7 +112,7 @@ pub const PRESETS: &[Preset] = &[
     ),
     custom_preset(
         PANDA_READER_THEME_ID,
-        "Readers",
+        "RSSwift",
         0xf5f4ee,
         0x20281f,
         0x315d47,

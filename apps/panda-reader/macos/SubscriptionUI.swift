@@ -121,7 +121,7 @@ struct OPMLActions: View {
         let source = model.source
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.init(filenameExtension: "opml") ?? .xml]
-        panel.nameFieldStringValue = "Readers.opml"
+        panel.nameFieldStringValue = "RSSwift.opml"
         guard await panel.begin() == .OK, let url = panel.url else { return }
         do {
             try await Backend.perform("export_opml", in: source, ["path": url.path])

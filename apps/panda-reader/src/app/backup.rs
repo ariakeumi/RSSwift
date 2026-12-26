@@ -11,7 +11,7 @@ pub(crate) fn stage_full_restore(
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         !data_dir.join("restore-ready").exists(),
-        "a Full restore is already staged; restart Readers first"
+        "a Full restore is already staged; restart RSSwift first"
     );
     let database = archive
         .database
@@ -23,7 +23,7 @@ pub(crate) fn stage_full_restore(
         .context("Full backup schema version is missing")?;
     anyhow::ensure!(
         version <= panda_store::CURRENT_SCHEMA_VERSION,
-        "backup database was created by a newer Readers version"
+        "backup database was created by a newer RSSwift version"
     );
     let db_temp = tempfile::NamedTempFile::new_in(data_dir)?;
     std::fs::copy(database, db_temp.path())?;

@@ -45,7 +45,7 @@ cp apps/panda-reader/assets/fonts/*LICENSE* "$APPDIR/usr/share/doc/panda-reader/
 cat > "$TOOLS/panda-reader.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Readers
+Name=RSSwift
 Comment=A desktop RSS reader
 Exec=readers
 Icon=panda-reader

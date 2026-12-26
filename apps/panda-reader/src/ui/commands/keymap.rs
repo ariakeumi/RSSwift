@@ -375,7 +375,7 @@ pub fn shortcut_catalog() -> Vec<Shortcut> {
         };
         shortcut!(
             "hide",
-            "Hide Readers",
+            "Hide RSSwift",
             "cmd-h",
             Window,
             HideApplication,
@@ -415,7 +415,7 @@ pub fn shortcut_catalog() -> Vec<Shortcut> {
         );
         shortcut!(
             "open_window",
-            "Readers Window",
+            "RSSwift Window",
             "cmd-0",
             Window,
             OpenMainWindow,

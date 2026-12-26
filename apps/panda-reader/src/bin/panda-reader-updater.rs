@@ -4,7 +4,7 @@ mod updater;
 
 fn main() {
     if let Err(error) = updater::helper_main() {
-        eprintln!("Readers update failed: {error}");
+        eprintln!("RSSwift update failed: {error}");
         std::process::exit(1);
     }
 }

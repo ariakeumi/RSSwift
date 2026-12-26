@@ -39,10 +39,10 @@ struct ReaderShortcut: Identifiable {
     static let editable = application + vim.map(\.binding)
     static let fullScreen = "ctrl-cmd-f"
 
-    // System shortcuts and fixed Readers shortcuts.
+    // System shortcuts and fixed RSSwift shortcuts.
     private static let reserved: [(key: String, title: String)] = [
         ("cmd-q", "Quit"), ("cmd-w", "Close Window"), ("cmd-m", "Minimize"),
-        ("cmd-h", "Hide Readers"), ("cmd-alt-h", "Hide Others"), (fullScreen, "Enter Full Screen"),
+        ("cmd-h", "Hide RSSwift"), ("cmd-alt-h", "Hide Others"), (fullScreen, "Enter Full Screen"),
         ("cmd-z", "Undo"), ("cmd-shift-z", "Redo"), ("cmd-x", "Cut"),
         ("cmd-c", "Copy"), ("cmd-v", "Paste"), ("cmd-alt-shift-v", "Paste and Match Style"),
         ("cmd-a", "Select All"), ("cmd-left", "Back"), ("cmd-right", "Forward"),

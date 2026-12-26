@@ -95,7 +95,7 @@ impl Settings {
                                     div()
                                         .text_sm()
                                         .font_semibold()
-                                        .child(owner.t("Back to Readers")),
+                                        .child(owner.t("Back to RSSwift")),
                                 )
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.close_settings(window, cx);
@@ -208,7 +208,7 @@ impl Settings {
                             } else {
                                 cx.theme().muted_foreground
                             })
-                            .child(format!("Readers · {build_label}")),
+                            .child(format!("RSSwift · {build_label}")),
                     ),
             )
             .child(

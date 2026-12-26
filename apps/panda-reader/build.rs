@@ -65,7 +65,7 @@ fn build_swift_ui() {
             "6",
             "-parse-as-library",
             "-module-name",
-            "Readers",
+            "RSSwift",
             "-whole-module-optimization",
             "-emit-object",
             "-O",

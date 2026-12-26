@@ -163,7 +163,7 @@ impl ReaderWindow {
             Ok(()) => {
                 self.update_status = UpdateStatus::NextLaunch(update.clone());
                 self.set_flash(
-                    self.t("Update will install next time you start Readers."),
+                    self.t("Update will install next time you start RSSwift."),
                     cx,
                 );
                 cx.notify();

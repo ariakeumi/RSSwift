@@ -107,8 +107,8 @@ pub(crate) fn build(state: &MenuState) -> Vec<Menu> {
     let article = state.reader_active && state.has_article;
     let url = article && state.has_url;
     let mut menus = vec![
-        Menu::new("Readers").items([
-            item("About Readers", CommandKind::OpenAbout),
+        Menu::new("RSSwift").items([
+            item("About RSSwift", CommandKind::OpenAbout),
             MenuItem::action(t("Check for updates…"), MenuAction::CheckForUpdates)
                 .disabled(state.checking_updates),
             MenuItem::separator(),
@@ -116,11 +116,11 @@ pub(crate) fn build(state: &MenuState) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::os_submenu(t("Services"), SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action(t("Hide Readers"), HideApplication),
+            MenuItem::action(t("Hide RSSwift"), HideApplication),
             MenuItem::action(t("Hide Others"), HideOtherApplications),
             MenuItem::action(t("Show All"), ShowAllApplications),
             MenuItem::separator(),
-            MenuItem::action(t("Quit Readers"), keymap::Quit),
+            MenuItem::action(t("Quit RSSwift"), keymap::Quit),
         ]),
         Menu::new(t("File")).items([
             item("Add feed…", CommandKind::AddFeed).disabled(state.modal),
@@ -232,10 +232,10 @@ pub(crate) fn build(state: &MenuState) -> Vec<Menu> {
             MenuItem::action(t("Minimize"), MinimizeWindow),
             MenuItem::action(t("Zoom"), ZoomWindow),
             MenuItem::separator(),
-            MenuItem::action(t("Readers Window"), OpenMainWindow),
+            MenuItem::action(t("RSSwift Window"), OpenMainWindow),
         ]),
         Menu::new(t("Help")).items([
-            MenuItem::action(t("Readers Help"), MenuAction::Help),
+            MenuItem::action(t("RSSwift Help"), MenuAction::Help),
             item("Keyboard shortcuts", CommandKind::ShowKeyboardShortcuts),
         ]),
     ];

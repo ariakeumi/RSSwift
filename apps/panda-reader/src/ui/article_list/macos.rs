@@ -6,7 +6,7 @@ use crate::ui::{
     components::{BundledIcon, bundled_icon, letter_avatar},
     i18n,
 };
-use gpui_kit::base::{Disableable as _, StyledExt as _};
+use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -51,24 +51,6 @@ impl ArticleList {
                                 .h_full(),
                         )
                     })
-                    .child(
-                        Button::new("mac-toggle-sidebar")
-                            .ghost()
-                            .with_size(gpui_kit::component::Size::Medium)
-                            .icon(bundled_icon(BundledIcon::PanelLeft))
-                            .disabled(!self.sidebar_available)
-                            .tooltip(i18n::text(
-                                language,
-                                if self.sidebar_available {
-                                    "Toggle sidebar"
-                                } else {
-                                    "Widen the window to show the sidebar"
-                                },
-                            ))
-                            .on_click(
-                                cx.listener(|_, _, _, cx| cx.emit(ArticleListEvent::ToggleSidebar)),
-                            ),
-                    )
                     .child(
                         div()
                             .flex_1()

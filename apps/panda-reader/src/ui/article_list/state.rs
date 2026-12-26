@@ -47,7 +47,6 @@ pub(in crate::ui) enum ArticleListEvent {
     SearchClosed,
     SelectArticle(i64),
     MarkAllRead,
-    ToggleSidebar,
     LoadMoreArticles,
 }
 

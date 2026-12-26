@@ -46,7 +46,7 @@ enum Backend {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let reply = try decoder.decode(Reply<Value>.self, from: response)
         if let value = reply.value { return value }
-        throw ReaderError(message: reply.error ?? "Readers background services are unavailable")
+        throw ReaderError(message: reply.error ?? "RSSwift background services are unavailable")
     }
 
     static func perform(

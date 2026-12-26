@@ -2,7 +2,7 @@
 
 `main.rs` selects `app/native.rs` on macOS and `app/mod.rs` on Windows and Linux. Both entry points use the same library, configuration, and service dispatcher.
 
-On macOS, `build.rs` compiles the SwiftUI sources in `../macos` with Xcode 27 and links them into the Readers executable. `app/native/bridge.rs` handles requests from SwiftUI, including workspace-scoped operations against the existing Rust service queue. The SwiftUI app uses native split views, toolbars, and settings. The article view renders structured content with AppKit TextKit 2 and loads images through Rust.
+On macOS, `build.rs` compiles the SwiftUI sources in `../macos` with Xcode 27 and links them into the RSSwift executable. `app/native/bridge.rs` handles requests from SwiftUI, including workspace-scoped operations against the existing Rust service queue. The SwiftUI app uses native split views, toolbars, and settings. The article view renders structured content with AppKit TextKit 2 and loads images through Rust.
 
 The GPUI frontend has three module boundaries:
 
